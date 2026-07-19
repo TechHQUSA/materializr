@@ -418,3 +418,9 @@ add_executable(test_blend_cut test_blend_cut.cpp)
 target_link_libraries(test_blend_cut PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_blend_cut COMMAND test_blend_cut)
 
+# test_sketch_dimension — DistancePointLine solver, dimension pair resolution,
+# and K-line label-offset persistence (Onshape-style dimension tool).
+add_executable(test_sketch_dimension test_sketch_dimension.cpp)
+target_link_libraries(test_sketch_dimension PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_sketch_dimension COMMAND test_sketch_dimension)
+
