@@ -201,9 +201,20 @@ target_link_libraries(test_history PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_history COMMAND test_history)
 
 # test_recovery — multi-instance recovery slots (flock claim/probe/orphan scan)
-add_executable(test_recovery test_recovery.cpp)
-target_link_libraries(test_recovery PRIVATE materializr_core gtest gtest_main)
-add_test(NAME test_recovery COMMAND test_recovery)
+#
+# UNIX-ONLY, and unlike the probes above this one IS a real test — so this is a
+# genuine coverage gap on Windows, not a free skip. The test's mechanism is
+# POSIX: it fork()s a child that takes an flock() to impersonate a live second
+# instance holding a slot, then asserts the parent's claim/orphan-scan logic
+# around it. ProjectRecovery's Windows path locks with an exclusive-share
+# CreateFileA instead, so covering it needs the test rewritten against
+# CreateProcess + that primitive — a port, not a portability shim. Tracked
+# separately; the Windows locking path remains untested until then.
+if(NOT WIN32)
+    add_executable(test_recovery test_recovery.cpp)
+    target_link_libraries(test_recovery PRIVATE materializr_core gtest gtest_main)
+    add_test(NAME test_recovery COMMAND test_recovery)
+endif()
 
 # test_recovery_popup_turntaking — headless dear imgui popup-stack regression
 # for the "Recover Sketch?" modal rendering empty/stuck when it collides with
@@ -444,13 +455,24 @@ add_test(NAME test_svg_roundtrip COMMAND test_svg_roundtrip)
 # probe_kernel_matrix — one-line-per-case battery of kernel-sensitive modeling
 # ops for diffing behavior across OCCT versions (7.6.x apt vs 7.9.3 vs 8.0.0);
 # fork-isolated cases so crashes/hangs report instead of killing the battery.
-add_executable(probe_kernel_matrix probe_kernel_matrix.cpp)
-target_link_libraries(probe_kernel_matrix PRIVATE materializr_core)
+#
+# UNIX-ONLY: both probes isolate each case in a fork()ed child so a kernel
+# crash or hang reports as a failed case instead of killing the battery. That
+# needs fork()/waitpid() from <sys/wait.h>, which has no Windows equivalent —
+# they fail to compile there with "Cannot open include file: 'sys/wait.h'".
+# Neither is an add_test target (both are manual diagnostics), so skipping them
+# on Windows costs no test coverage. Porting would mean reimplementing the
+# isolation with CreateProcess, which is only worth doing if someone actually
+# wants to run the cross-kernel battery from Windows.
+if(NOT WIN32)
+    add_executable(probe_kernel_matrix probe_kernel_matrix.cpp)
+    target_link_libraries(probe_kernel_matrix PRIVATE materializr_core)
 
-# probe_validity_fuzz — deterministic randomized validity sweep (same seed =>
-# identical case stream on every OCCT version, for cross-kernel diffing).
-add_executable(probe_validity_fuzz probe_validity_fuzz.cpp)
-target_link_libraries(probe_validity_fuzz PRIVATE materializr_core)
+    # probe_validity_fuzz — deterministic randomized validity sweep (same seed =>
+    # identical case stream on every OCCT version, for cross-kernel diffing).
+    add_executable(probe_validity_fuzz probe_validity_fuzz.cpp)
+    target_link_libraries(probe_validity_fuzz PRIVATE materializr_core)
+endif()
 
 # test_blend_cut — #55: chamfer across a surface feature via the swept-wedge
 # cut fallback matches chamfer-then-cut exactly; native-success path untouched
