@@ -144,12 +144,26 @@ TEST(Recovery, LiveInstanceSnapshotIsSkippedUntilItDies) {
 // Discard/consume deletes only the candidate; the next scan surfaces the
 // remaining orphan, and clearing that too empties the queue.
 TEST(Recovery, ClearCandidateConsumesOneOrphanAtATime) {
+    // Seed a second orphan HERE rather than relying on one left behind by
+    // LiveInstanceSnapshotIsSkippedUntilItDies — that test is #ifndef _WIN32
+    // (it forks), so on Windows only the slot-0 orphan exists and the old
+    // "one still remains after the first clear" assertion failed. Seeding
+    // makes the test say the same thing on every platform.
+    writeFile(recDir() + "/autosave-7.materializr", "fake-snapshot-slot7");
+
     ASSERT_TRUE(materializr::hasProjectRecovery());
     materializr::clearProjectRecoveryCandidate();
-    // Slot-0 orphan should still be pending (if the fork test ran, slot 5 was
-    // consumed first; either way exactly one orphan remains).
-    ASSERT_TRUE(materializr::hasProjectRecovery());
-    materializr::clearProjectRecoveryCandidate();
+    // One clear consumes exactly ONE orphan, so at least one is still pending.
+    ASSERT_TRUE(materializr::hasProjectRecovery())
+        << "a single clear consumed more than one orphan";
+
+    // Drain the rest (POSIX also has the fork test's slot-5 orphan). The guard
+    // catches a clear that consumes nothing, which would otherwise spin.
+    int guard = 0;
+    while (materializr::hasProjectRecovery()) {
+        materializr::clearProjectRecoveryCandidate();
+        ASSERT_LT(++guard, 20) << "clearProjectRecoveryCandidate() made no progress";
+    }
     EXPECT_FALSE(materializr::hasProjectRecovery());
     EXPECT_FALSE(fs::exists(recDir() + "/autosave.materializr"));
 }
