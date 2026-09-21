@@ -27,7 +27,7 @@ Vision plus pain. The fork's owner wants an Onshape-style build flow (labeled, e
 
 - **CAP-3** No silent wrong geometry
   - **intent:** When a replayed step cannot honor its recorded intent, or produces a degraded result (for example a pocket that cuts nothing), that step is visibly flagged and the condition is queryable from the core API.
-  - **success:** Acceptance case H6 (height 30→4) flags the fillet as disabled and flags the pocket as cutting nothing; the ballooned-region situation from H1 raises a step flag rather than only a log line; a test asserts each flag through the core API.
+  - **success:** Acceptance case H6 (height 30→4) flags the fillet as disabled and flags the pocket as cutting nothing; the ballooned-region situation from H1 raises a step flag rather than only a log line; a test asserts each flag through the core API; when a step's recorded sketch region is gone, the step keeps its last good profile and is flagged, identically in-session and after reload (it never sweeps other regions and never depends on a saved footprint).
 
 - **CAP-4** Labeled history
   - **intent:** Every step (sketch, extrude, fillet, boolean, and so on) shows a label the user can rename, with an automatic default.
@@ -79,6 +79,6 @@ An owner takes a multi-step part (pad, fillet, sketch on a face with a pocket, c
 - CAP-1: sketches drawn on a face created by a chamfer or fillet cannot be hosted by design B and today end up as an internal void with no warning. Do we host them via the face-lineage ids in `doc.bodyFaceIds` (survived replay in the spike, untested in a hook), or only flag them as "lost host face" (CAP-3)? `ExtrudeOp` Custom direction is unimplemented, so it is out of scope until it exists.
 - What replay time counts as interactive? The 3-step base model replays in about 4 ms today.
 - CAP-6: which operations get live direct edit first (move face, offset, extrude length), and what frame budget applies?
-- CAP-8: do existing version snapshots carry editable history? `VersionManager` saves through `ProjectIO::save(path, doc)` with no history argument, so they probably do not; verify before scoping. Does "branch from a snapshot" (Onshape-style) belong in v1, or only restore?
+- CAP-8: existing snapshots omit editable history (`VersionManager.cpp` saves and restores through `ProjectIO::save`/`load` with no `ProjectHistory` argument, although both accept one), so CAP-8 is a real change and not a UI task. Does "branch from a snapshot" (Onshape-style) belong in v1, or only restore?
 - After forking away, does the fork keep merging upstream Materializr, or diverge fully?
 - H6 leaves a pocket that cuts nothing enabled with no warning; does CAP-3 also cover "enabled but no-op" for every operation type or only pockets and cuts?

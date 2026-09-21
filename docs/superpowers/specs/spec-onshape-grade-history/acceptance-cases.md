@@ -14,6 +14,7 @@ Base volume = W·H·T − 2·(r² − πr²/4)·T − π·4²·5 = **11710.044**
 | E4 | Chamfer d=1 on edge next to fillet, then E1 | 17636.855 (fresh-build equal) | Pass; chamfer propagates along tangent chain (OCCT) |
 | H1 | Save, reload, then width 40→60 (also 40→80) | 17710.044 | **FAIL, silent**: 40→50 and 40→59 pass; 40→60, 61, 80 give a 40×30 slab at z −10..0, 11961.372, pocket gone |
 | H1c | Save, reload, then SHRINK width 40→30 and 40→20 | 8710.044 and 5710.044 | **FAIL, silent**: both give 11961.372 (the saved footprint wins); log shows `only 10/12` and `only 5/12 recorded region points found`. Cause: region seeds sit on the new boundary, so the partial-match fallback fires |
+| H8 | Two disjoint regions in one sketch, extrude only region A, then move A so its recorded seed lands in no face (in-session, and again after save/reload) | body volume ~500 (region A alone at its old place), step flagged | Reload: passes today via the saved footprint (`test_extrude_recovered_profile`). **In-session: sweeps all regions, ~1000, unflagged** |
 | H2 | Notch 10 wide × 5 deep cut into S1's y=30 edge, x 15..25 | 11210.044 | Pass |
 | H3 | Insert boss pad (10×10 at x25..35, y10..20, h4) between Pad and Fillet | 12110.044 | Pass |
 | H4 / H4b | Suppress / delete Fillet | 11748.673, no fillets, pocket intact | Pass |

@@ -4,7 +4,7 @@
 
 **Goal:** Make an edit to an earlier step (pad length, sketch size) re-resolve every downstream step correctly, also after save/reload, and make any step that cannot follow visibly flagged, guarded by acceptance tests that run in `ctest`.
 
-**Architecture:** Sketches drawn on an extrude cap or side wall remember their host (design B from the spike): the plane is re-derived from the host cap position inside `ExtrudeOp::execute` before the profile is rebuilt. The reload-only saved-footprint fallbacks that misfire on a legitimate resize (ballooned region, partial seed match, no seeds) are confined to the load-time rebuild. `EdgeAnchor` Rim anchors record which side of the sketch plane they sit on so the nearest-height tie can no longer flip to the bottom rim. Degraded steps get a queryable `Operation::status()` shown on the history row.
+**Architecture:** Sketches drawn on an extrude cap or side wall remember their host (design B from the spike): the plane is re-derived from the host cap position inside `ExtrudeOp::execute` before the profile is rebuilt. The reload-only saved-footprint fallbacks that misfire on a legitimate resize (ballooned region, partial seed match, no seeds) are confined to the load-time rebuild, and a step whose recorded sketch region is gone from a multi-region sketch keeps its last good profile and is flagged, identically in-session and after reload. `EdgeAnchor` Rim anchors record which side of the sketch plane they sit on so the nearest-height tie can no longer flip to the bottom rim. Degraded steps get a queryable `Operation::status()` shown on the history row.
 
 **Tech Stack:** C++17, OpenCASCADE 7.9/8.0, Google Test via `ctest`, CMake.
 
@@ -49,7 +49,7 @@ New source files must be added to BOTH source lists: the app list in the root `C
 |---|---|
 | `tests/history_torture.h` (new) | Torture model builder, edit helpers, headless mirrors of `Application` capture/rebuild/cascade, and the fresh-build oracle |
 | `tests/test_history_torture.cpp` (new) | Acceptance cases E1, E1c (in-session shrink, checkpoint), E2, E2b, E3, E5, H1 (three widths), H1c (two shrinks), H2, H5 |
-| `tests/test_extrude_recovered_profile.cpp` | Balloon, partial seed match and no-seed cases after reload, plus the existing seed-miss case (CAP-2) |
+| `tests/test_extrude_recovered_profile.cpp` | Balloon, partial seed match and no-seed cases after reload, the existing seed-miss case (H8 after a reload), its in-session twin and the single-region move (CAP-2, CAP-3) |
 | `tests/test_sketch_host.cpp` (new) | Host capture/apply, caps registry, bottom cap, symmetric, chain, suppressed and detached hosts, reload, wall host |
 | `tests/test_sketch_host_io.cpp` (new) | `HOST` line round trip, old-format compatibility |
 | `tests/test_edge_anchor_side.cpp` (new) | Rim anchor side, serialization compatibility |
@@ -900,7 +900,7 @@ Expected (this exact pattern was reproduced out-of-tree against HEAD `9112369`):
 [  FAILED  ] HistoryTorture.E5_TopRimChamferFollowsPadLength              Actual: false (chamfer face z 3 vs fresh 17)   (and vs fresh 22)
 ```
 
-Seven failures, eight passes. The original eleven cases were reproduced out-of-tree against HEAD `9112369` (five failures, six passes); the two `E1c_*` passes and the two `H1c_*` failures were added after the H1c probe run (11961.372 for both shrinks) and are reasoned from that run, not compiled in the planning session. The seven failures are exactly the acceptance cases that fail today; if the pattern differs, stop and reconcile before continuing. In particular, if an `E1c_*` case fails, do not proceed to Task 2 (see the checkpoint comment in the test).
+Seven failures, eight passes. The original eleven cases were reproduced out-of-tree against HEAD `9112369` (five failures, six passes); the two `E1c_*` passes and the two `H1c_*` failures were added after the H1c probe run (11961.372 for both shrinks) and are reasoned from that run, not compiled in the planning session. The seven failures are exactly the acceptance cases that fail today; if the pattern differs, stop and reconcile before continuing. In particular, if an `E1c_*` case fails, do not proceed to Task 2 (see the checkpoint comment in the test). The in-session twin for case H8 lives in Task 2's suite (`test_extrude_recovered_profile`), not here, so this suite's count stays at seven failures.
 
 - [ ] **Step 5: Commit**
 
@@ -911,7 +911,7 @@ git commit -m "tests: history torture acceptance suite (7 known failures E2, E2b
 
 Note for reviewers: this commit intentionally leaves `test_history_torture` red. If the branch must stay green per commit, squash Tasks 1 to 3 before opening a PR.
 
-## Task 2: CAP-2, confine the resize-misfiring saved-footprint fallbacks to the load-time rebuild
+## Task 2: CAP-2 and CAP-3, confine the resize-misfiring saved-footprint fallbacks to the load-time rebuild and keep the last good profile when the region is gone
 
 **Analysis (verified against the code).** `ExtrudeOp::rehydrateFromReload` populates `m_recoveredProfile` from the saved body's footprint (`src/modeling/ExtrudeOp.cpp` ~690-780). The member then lives on the op for the rest of the session, and `Application::cascadeFromSketchEdit` (`src/app/Application_InteractiveOps.cpp` ~1158) calls the same `rebuildProfileFromSketch` for every later sketch edit. That function has FOUR branches that swap the saved footprint in for the sketch's own region: (1) the "ballooned region" guard (`aKeep > aOrig * 1.5`, ~205-222), (2) the partial seed match (`only n/m recorded region points found`, ~223-231), (3) recorded regions missing, that is `kept == 0` (~236-243), (4) no recorded seeds at all (`else if`, ~247-253). In-session `m_recoveredProfile` is null, so none of the four can fire; that is the reload-only divergence.
 
@@ -919,10 +919,11 @@ Note for reviewers: this commit intentionally leaves `test_history_torture` red.
 
 **What in-session does (read, not assumed).** `execute` records the same up to 12 seeds with the same `pointsInsideFace` (`ExtrudeOp.cpp` ~332-349). So an in-session shrink is ALSO a partial seed match, but with `m_recoveredProfile` null it skips branch 2, reaches `if (kept > 0)` and keeps the surviving region, which is the correct 8710.044. Gating the branches therefore makes a post-reload edit follow exactly the in-session path; no seed re-derivation is needed. Task 1 adds the in-session shrink cases (`E1c_*`) as a checkpoint: they must PASS at HEAD; if they fail, the assumption is wrong and this task must also refresh the seeds after a successful rebuild.
 
-**Which branches are gated, and why not all four.**
-- Branches 1 and 2 misfire on a legitimate resize: a region that still exists but changed size looks the same as "boundary lines were deleted". They are gated to the load-time rebuild, where they still protect a saved sketch that is ahead of or behind the saved body.
-- Branch 4 (no seeds: only regions the sampling grid cannot hit, for example a thin frame) ignored every edit after reload. It is gated; in-session such a sketch sweeps the sketch profile.
-- Branch 3 is NOT gated. It fires only when no recorded seed lands in any region (the region was moved away or deleted), and it is the #53 protection: without it the extrude sweeps every region of the sketch, including unrelated features. The existing test `ExtrudeRecoveredProfile.SeedMissFallsBackToFootprintNotAllRegions` pins exactly this behaviour AFTER a reload and must stay green; gating branch 3 would break it (volume 1000 instead of 500). In-session the same edit has no footprint and sweeps all regions, so here reload is safer than in-session. This is the one place the determinism constraint is not met; see "Decisions and known gaps" item 4.
+**What changes in each of the four branches (after this task no saved footprint is consulted after a load; all four are load-time only).**
+- Branches 1 and 2 misfire on a legitimate resize: a region that still exists but changed size looks the same as "boundary lines were deleted". They are gated behind `m_loadTimeRebuild`, where they still protect a saved sketch that is ahead of or behind the saved body.
+- Branch 4 (no seeds: only regions the sampling grid cannot hit, for example a thin frame) ignored every edit after reload. It is gated behind `m_loadTimeRebuild`; in-session such a sketch sweeps the sketch profile.
+- Branch 3 (recorded regions missing, `kept == 0`) is REPLACED by the CAP-3 rule from the spec (memlog decision 2026-09-21): when a step's recorded sketch region is gone from a sketch that still has other regions, the step KEEPS THE PROFILE IT ALREADY HOLDS (its last good profile) and is flagged (Task 9). It never sweeps the other regions (#53) and never consults the saved footprint after a load. The saved footprint survives only as the load-time answer for a step that holds no profile yet (`m_profile` null inside `rehydrateFromReload`). Why the existing test stays green without a carve-out: `SeedMissFallsBackToFootprintNotAllRegions` edits AFTER a reload; the reloaded op already rebuilt `m_profile` (region A at its old place) inside `rehydrateFromReload`, so keeping it gives volume 500, as the saved footprint did. In-session at HEAD the same edit finds no saved footprint and sweeps every region (volume 1000), so the twin test `RegionMovedAwayKeepsLastGoodProfileInSession` fails first and turns green here.
+- One deliberate exception, single-region sketches. When the sketch has exactly one region, "all regions" is that region: a whole-sketch move, or a shrink past every recorded seed (40 wide to 4 wide leaves none of the seeds x = 5, 10, 20, 30 inside), is a legitimate edit that follows the sketch in-session today. The keep-last-good rule therefore applies only when the sketch profile has more than one face. Without the exception the H6-style scenario in Task 9 and any drag of a whole single-region sketch would freeze the body and flag it. See "Decisions and known gaps" item 4; dropping the `sketchFaces > 1` condition gives the strict form.
 
 The op object is not cloned on undo/redo (`cloneForBody` is only used by the thread-reflow path), so a transient flag set only around the load-time call is sufficient.
 
@@ -936,7 +937,7 @@ The op object is not cloned on undo/redo (`cloneForBody` is only used by the thr
 
 - [ ] **Step 1: Write the failing unit tests**
 
-In `tests/test_extrude_recovered_profile.cpp` add `#include <cmath>`, `#include <functional>` and `#include <string>` to the include list, then append the balloon test (branch 1; this one was compiled and run out-of-tree against HEAD):
+In `tests/test_extrude_recovered_profile.cpp` add `#include <cmath>`, `#include <functional>`, `#include <string>`, `#include <Bnd_Box.hxx>` and `#include <BRepBndLib.hxx>` to the include list, then append the balloon test (branch 1; this one was compiled and run out-of-tree against HEAD):
 
 ```cpp
 
@@ -1002,11 +1003,19 @@ TEST(ExtrudeRecoveredProfile, LoadTimeBalloonKeepsFootprintButLaterEditsFollowTh
 }
 ```
 
-Then append a fixture and the tests for branches 2 and 4. Branch 3 is covered by the EXISTING `SeedMissFallsBackToFootprintNotAllRegions` (it must keep passing). These three tests are reasoned from the code and were NOT compiled in the planning session: if a first assertion of a test fails at Step 2, the geometry assumption is wrong; fix the test, not the product code.
+Then append a fixture, the tests for branches 2 and 4, and two tests for branch 3 (case H8 in-session, and the single-region exception). Branch 3 after a reload is covered by the EXISTING `SeedMissFallsBackToFootprintNotAllRegions`, which keeps its name and body and must keep passing. These new tests are reasoned from the code and were NOT compiled in the planning session: if a first assertion of a test fails at Step 2, the geometry assumption is wrong; fix the test, not the product code.
 
 ```cpp
 
 namespace {
+double xMin(const TopoDS_Shape& s) {
+    Bnd_Box b;
+    BRepBndLib::Add(s, b);
+    double x0, y0, z0, x1, y1, z1;
+    b.Get(x0, y0, z0, x1, y1, z1);
+    return x0;
+}
+
 void movePointsAtX(Sketch& sk, float from, float to) {
     std::vector<int> ids;
     for (const auto& p : sk.getPoints())
@@ -1101,6 +1110,83 @@ TEST(ExtrudeRecoveredProfile, RegionWithoutSeedsFollowsTheSketchAfterReload) {
     EXPECT_NEAR(f.bodyVolume(), 595.0, 6.0)
         << "(200 - 81) x 5; the no-seed fallback swept the stale footprint instead";
 }
+
+// CAP-2 / CAP-3, case H8, in-session twin of SeedMissFallsBackToFootprintNotAllRegions:
+// the recorded region is moved away from a sketch that has an unrelated second
+// region. The step keeps its last good profile (region A at its old place, volume
+// 500) instead of sweeping every region. At HEAD, with no saved footprint in-session,
+// the fallback sweeps A' and B together (volume 1000, the #53 catastrophe).
+TEST(ExtrudeRecoveredProfile, RegionMovedAwayKeepsLastGoodProfileInSession) {
+    Document doc;
+    auto sk = std::make_shared<Sketch>();
+    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    sk->addRectangle(glm::vec2(0, 0), glm::vec2(10, 10));   // A, area 100
+    sk->addRectangle(glm::vec2(20, 0), glm::vec2(30, 10));  // B, area 100
+    int sid = doc.addSketch(sk, "Sketch 1");
+
+    auto op = std::make_unique<ExtrudeOp>();
+    op->setSketchSource(sid);
+    op->deserializeParams(
+        "sketch=1;dist=5;dir=0;mode=0;target=-1;draft=0;regions=5.0:5.0");
+    ASSERT_TRUE(op->rebuildProfileFromSketch(doc));
+    op->setDistance(5.0);
+    op->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(op->execute(doc));
+
+    // Move region A (+40 in x) so the recorded seed (5,5) lands in no face.
+    std::vector<int> aCorners;
+    for (const auto& p : sk->getPoints())
+        if (p.pos.x <= 10.5f && p.pos.y <= 10.5f) aCorners.push_back(p.id);
+    ASSERT_EQ(aCorners.size(), 4u);
+    for (int id : aCorners) {
+        const SketchPoint* p = sk->getPoint(id);
+        sk->movePoint(id, glm::vec2(p->pos.x + 40.0f, p->pos.y));
+    }
+
+    // What the sketch-edit cascade does to this step: undo, re-derive, re-execute.
+    ASSERT_TRUE(op->undo(doc));
+    ASSERT_TRUE(op->rebuildProfileFromSketch(doc));
+    ASSERT_TRUE(op->execute(doc));
+    int bid = -1;
+    for (int id : doc.getAllBodyIds()) bid = id;
+    ASSERT_GE(bid, 0);
+    EXPECT_NEAR(vol(doc.getBody(bid)), 500.0, 5.0)
+        << "in-session seed miss swept the wrong regions (ALL-regions catastrophe): "
+           "body volume " << vol(doc.getBody(bid));
+    EXPECT_NEAR(xMin(doc.getBody(bid)), 0.0, 0.01) << "the step must stay on region A's old place";
+}
+
+// The exception to the rule above: in a sketch with ONE region, "all regions" is that
+// region, so moving the whole sketch (the recorded seed then lands in no face) must
+// still move the body with it. Passes at HEAD and must keep passing.
+TEST(ExtrudeRecoveredProfile, SingleRegionMovedAwayStillFollowsTheSketch) {
+    Document doc;
+    auto sk = std::make_shared<Sketch>();
+    sk->setPlane(gp_Pln(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0))));
+    sk->addRectangle(glm::vec2(0, 0), glm::vec2(10, 10));
+    int sid = doc.addSketch(sk, "Sketch 1");
+
+    auto op = std::make_unique<ExtrudeOp>();
+    op->setSketchSource(sid);
+    op->deserializeParams(
+        "sketch=1;dist=5;dir=0;mode=0;target=-1;draft=0;regions=5.0:5.0");
+    ASSERT_TRUE(op->rebuildProfileFromSketch(doc));
+    op->setDistance(5.0);
+    op->setMode(ExtrudeMode::NewBody);
+    ASSERT_TRUE(op->execute(doc));
+
+    for (auto p : std::vector<SketchPoint>(sk->getPoints()))
+        sk->movePoint(p.id, glm::vec2(p.pos.x + 40.0f, p.pos.y));
+
+    ASSERT_TRUE(op->undo(doc));
+    ASSERT_TRUE(op->rebuildProfileFromSketch(doc));
+    ASSERT_TRUE(op->execute(doc));
+    int bid = -1;
+    for (int id : doc.getAllBodyIds()) bid = id;
+    ASSERT_GE(bid, 0);
+    EXPECT_NEAR(vol(doc.getBody(bid)), 500.0, 5.0);
+    EXPECT_NEAR(xMin(doc.getBody(bid)), 40.0, 0.01) << "the body must follow the moved sketch";
+}
 ```
 
 - [ ] **Step 2: Run them to verify they fail for the right reason**
@@ -1110,7 +1196,7 @@ cmake --build build_new -j"$(sysctl -n hw.ncpu)" --target test_extrude_recovered
 ./build_new/tests/test_extrude_recovered_profile
 ```
 
-Expected: `SeedMissFallsBackToFootprintNotAllRegions` passes; the balloon test fails on `post-reload edit was swallowed by the balloon guard` (its first assertion passes; reproduced out-of-tree). `PartialSeedMatch...` fails on `shrink after reload was swallowed by the saved footprint` (volume 500 instead of 300; its load-time block passes). `RegionWithoutSeeds...` fails on the second volume (95 instead of 595; its first assertion passes). If a test fails on an EARLIER assertion, the geometry precondition is wrong: stop and fix the test.
+Expected: `SeedMissFallsBackToFootprintNotAllRegions` and `SingleRegionMovedAwayStillFollowsTheSketch` pass; the balloon test fails on `post-reload edit was swallowed by the balloon guard` (its first assertion passes; reproduced out-of-tree). `PartialSeedMatch...` fails on `shrink after reload was swallowed by the saved footprint` (volume 500 instead of 300; its load-time block passes). `RegionWithoutSeeds...` fails on the second volume (95 instead of 595; its first assertion passes). `RegionMovedAwayKeepsLastGoodProfileInSession` fails on its volume (about 1000 instead of 500; read from the code, not compiled: in-session `m_recoveredProfile` is null, so `kept == 0` falls through to the all-regions fallback and sweeps A' and B). Four failures, two passes. If a test fails on an EARLIER assertion, the geometry precondition is wrong: stop and fix the test.
 
 - [ ] **Step 3: Add the member**
 
@@ -1127,7 +1213,7 @@ In `src/modeling/ExtrudeOp.h`, after `int m_createdBodyId = -1;`:
     bool m_loadTimeRebuild = false;
 ```
 
-- [ ] **Step 4: Gate branches 1, 2 and 4**
+- [ ] **Step 4: Gate branches 1, 2 and 4, and replace branch 3 with keep-last-good**
 
 In `src/modeling/ExtrudeOp.cpp`, in `rebuildProfileFromSketch`, directly after
 
@@ -1184,13 +1270,50 @@ to
         // No recorded points at all
 ```
 
-Branch 3 (`if (!m_recoveredProfile.IsNull()) {` after the `if (kept > 0) { ... }` block, the "recorded regions are GONE" fallback) stays exactly as it is, with this comment added above it:
+Branch 3 (the "recorded regions are GONE" fallback, after the `if (kept > 0) { ... }` block): replace
 
 ```cpp
-        // Deliberately NOT gated on m_loadTimeRebuild: no recorded seed lands in any
-        // region, so the alternative is sweeping every region of the sketch (#53).
-        // Pinned by ExtrudeRecoveredProfile.SeedMissFallsBackToFootprintNotAllRegions.
+        if (!m_recoveredProfile.IsNull()) {
+            // The recorded regions are GONE from the sketch (later deleted /
+            // moved). Sweep the historically-correct footprint instead of
+            // every region the sketch now has.
+            std::fprintf(stderr, "[Extrude] recorded regions missing from the "
+                         "sketch - using the saved footprint profile\n");
+            m_profile = m_recoveredProfile;
+            return true;
+        }
+        std::fprintf(stderr, "[Extrude] recorded regions not found in the "
+                     "sketch's current shape - falling back to ALL regions\n");
 ```
+
+with
+
+```cpp
+        // The recorded regions are GONE from the sketch (moved away, deleted, or
+        // shrunk past every recorded seed). In a sketch with other regions,
+        // sweeping every region would grab unrelated features (#53), and the saved
+        // footprint is only trustworthy at load time, so the step keeps the
+        // profile it already holds (its last good one) and is flagged (CAP-3).
+        // In a single-region sketch "all regions" IS the region: follow it.
+        int sketchFaces = 0;
+        for (TopExp_Explorer sx(profile, TopAbs_FACE); sx.More(); sx.Next()) ++sketchFaces;
+        if (sketchFaces > 1 && !m_profile.IsNull()) {
+            std::fprintf(stderr, "[Extrude] recorded regions missing from the "
+                         "sketch - keeping the last good profile\n");
+            return true;
+        }
+        if (useSaved) {
+            // Load-time rebuild of a step that holds no profile yet.
+            std::fprintf(stderr, "[Extrude] recorded regions missing from the "
+                         "sketch - using the saved footprint profile\n");
+            m_profile = m_recoveredProfile;
+            return true;
+        }
+        std::fprintf(stderr, "[Extrude] recorded regions not found in the "
+                     "sketch's current shape - falling back to ALL regions\n");
+```
+
+The code after this block (`m_profile = profile; return true;`) is unchanged, so a step with no profile yet and nothing better still gets today's all-regions profile. `m_profile` is null only for an op that was deserialized and never rebuilt or rehydrated; an op that has rebuilt or executed once, or been rehydrated, always holds one (`execute` returns false when it is null).
 
 At the end of `rehydrateFromReload` replace
 
@@ -1221,11 +1344,11 @@ cmake --build build_new -j"$(sysctl -n hw.ncpu)" --target test_extrude_recovered
 ./build_new/tests/test_history_torture --gtest_filter='HistoryTorture.H1*:HistoryTorture.E1c*'
 ```
 
-Expected: `test_extrude_recovered_profile` all pass (four cases: balloon, partial seed match, no seeds, and the existing seed miss); the `H1_*` cases (`40To60`, `40To80`, `40To50`), both `H1c_*` cases (volumes 8710.044 and 5710.044 within 0.1% of a fresh build) and both `E1c_*` cases pass.
+Expected: `test_extrude_recovered_profile` all pass (six cases: balloon, partial seed match, no seeds, the existing seed miss, its in-session twin and the single-region move); the `H1_*` cases (`40To60`, `40To80`, `40To50`), both `H1c_*` cases (volumes 8710.044 and 5710.044 within 0.1% of a fresh build) and both `E1c_*` cases pass.
 
 - [ ] **Step 6: Run the reload-sensitive existing suites**
 
-These exercise `rehydrateFromReload` and must stay green: `test_extrude_recovered_profile`, `test_reload_edit`, `test_full_replay`, `test_sketch_edit_cascade`, `test_generative_edges`, `test_blend_cut`, `test_thread_reflow`, `test_batch_transform_reload`, `test_edgeop_highlight_reload`, `test_section_cap`, `test_twist_face`, `test_topo_boolean_gen`, `test_operations`. If a suite that relied on the partial-match or no-seed fallback after a user edit fails, record which one and stop: it is evidence about the gated branch, not a reason to un-gate it silently.
+These exercise `rehydrateFromReload` and must stay green: `test_extrude_recovered_profile`, `test_reload_edit`, `test_full_replay`, `test_sketch_edit_cascade`, `test_generative_edges`, `test_blend_cut`, `test_thread_reflow`, `test_batch_transform_reload`, `test_edgeop_highlight_reload`, `test_section_cap`, `test_twist_face`, `test_topo_boolean_gen`, `test_operations`. If a suite that relied on the partial-match or no-seed fallback after a user edit, or on the all-regions fallback for a multi-region sketch whose region moved away, fails, record which one and stop: it is evidence about the gated branch, not a reason to un-gate it silently.
 
 ```bash
 for t in test_reload_edit test_full_replay test_sketch_edit_cascade test_generative_edges test_blend_cut test_thread_reflow test_batch_transform_reload test_edgeop_highlight_reload test_section_cap test_twist_face test_topo_boolean_gen test_operations; do
@@ -1239,7 +1362,7 @@ Expected: every line is `[  PASSED  ] N tests.`
 
 ```bash
 git add src/modeling/ExtrudeOp.h src/modeling/ExtrudeOp.cpp tests/test_extrude_recovered_profile.cpp
-git commit -m "extrude: confine the resize-misfiring saved-footprint fallbacks to the load-time rebuild (CAP-2)"
+git commit -m "extrude: confine the resize-misfiring saved-footprint fallbacks to the load-time rebuild and keep the last good profile when the region is gone (CAP-2, CAP-3)"
 ```
 
 ## Task 3: EdgeAnchor Rim records its side of the sketch plane (acceptance case E5)
@@ -2711,7 +2834,7 @@ git commit -m "sketch: wall hosts re-resolve through FaceAnchor Wall anchors (CA
 
 ## Task 9: CAP-3, a queryable status on degraded steps, shown on the history row
 
-Three conditions raise a status on the affected `ExtrudeOp` step: (1) a saved-footprint fallback of `rebuildProfileFromSketch` was used (the three load-time-only branches from Task 2, and the regions-missing branch, which is flagged whenever it fires, also after a later edit), (2) the step's sketch was drawn on a face that no longer exists and has no host to follow ("lost host face": chamfer/fillet-created faces, projects saved before Task 7), (3) a cut removed no material (the H6 pocket that ends up outside the shrunken body). The status lives on `Operation`, so any consumer (UI, tests, later AI tools) reads `op->status()`.
+Three conditions raise a status on the affected `ExtrudeOp` step: (1) `rebuildProfileFromSketch` could not follow the sketch: it used a saved-footprint fallback (the load-time-only branches from Task 2, including the load-time case of the regions-missing branch), or it kept the last good profile because the step's recorded sketch region is gone from a multi-region sketch (flagged whenever it fires, in-session and after a load), (2) the step's sketch was drawn on a face that no longer exists and has no host to follow ("lost host face": chamfer/fillet-created faces, projects saved before Task 7), (3) a cut removed no material (the H6 pocket that ends up outside the shrunken body). The status lives on `Operation`, so any consumer (UI, tests, later AI tools) reads `op->status()`.
 
 **Files:**
 - Modify: `src/core/Operation.h`
@@ -2809,7 +2932,7 @@ and directly after the second `ASSERT_TRUE(rop->rebuildProfileFromSketch(doc));`
     EXPECT_TRUE(rop->status().empty()) << "a normal post-reload rebuild must clear the flag";
 ```
 
-Also add the flag assertions for the other three fallbacks (Task 2 tests). In `PartialSeedMatchAfterReloadFollowsTheSketchLikeInSession`: in the load-time block after the volume expectation add `EXPECT_FALSE(f.rop->status().empty());`, and in the second block add `EXPECT_TRUE(f.rop->status().empty());` after the fixture line and again after the `edit` assertion. In `RegionWithoutSeedsFollowsTheSketchAfterReload`: after the first volume expectation add `EXPECT_FALSE(f.rop->status().empty()) << "the no-seed load-time fallback must be flagged";` and after the `edit` assertion add `EXPECT_TRUE(f.rop->status().empty());`. In the existing `SeedMissFallsBackToFootprintNotAllRegions`: directly after its `ASSERT_TRUE(rop->rebuildProfileFromSketch(doc));` add `EXPECT_FALSE(rop->status().empty()) << "the regions-missing fallback must be flagged whenever it fires";`.
+Also add the flag assertions for the other three fallbacks (Task 2 tests). In `PartialSeedMatchAfterReloadFollowsTheSketchLikeInSession`: in the load-time block after the volume expectation add `EXPECT_FALSE(f.rop->status().empty());`, and in the second block add `EXPECT_TRUE(f.rop->status().empty());` after the fixture line and again after the `edit` assertion. In `RegionWithoutSeedsFollowsTheSketchAfterReload`: after the first volume expectation add `EXPECT_FALSE(f.rop->status().empty()) << "the no-seed load-time fallback must be flagged";` and after the `edit` assertion add `EXPECT_TRUE(f.rop->status().empty());`. In the existing `SeedMissFallsBackToFootprintNotAllRegions`: directly after its `ASSERT_TRUE(rop->rebuildProfileFromSketch(doc));` add `EXPECT_FALSE(rop->status().empty()) << "a region that is gone must keep the last good profile and be flagged";`. In `RegionMovedAwayKeepsLastGoodProfileInSession`: directly after its `ASSERT_TRUE(op->rebuildProfileFromSketch(doc));` add the same expectation on `op->status()`. In `SingleRegionMovedAwayStillFollowsTheSketch`: directly after its `ASSERT_TRUE(op->rebuildProfileFromSketch(doc));` add `EXPECT_TRUE(op->status().empty()) << "following a single-region sketch is not a degraded result";`.
 
 - [ ] **Step 2: Run to verify failure**
 
@@ -2857,7 +2980,7 @@ and next to `bool m_enabled = true;` (~267): `std::string m_status;`.
 
 - In the anonymous namespace: `double solidVolume(const TopoDS_Shape& s) { GProp_GProps g; BRepGProp::VolumeProperties(s, g); return g.Mass(); }`.
 - Start of `rebuildProfileFromSketch` (after the `m_sketchId < 0` early return): `m_profileNote.clear(); refreshStatus();`
-- In each of the four saved-footprint branches of `rebuildProfileFromSketch` (Task 2), directly before its `m_profile = m_recoveredProfile;`, set a note. Balloon branch:
+- In each saved-footprint branch of `rebuildProfileFromSketch` (Task 2), directly before its `m_profile = m_recoveredProfile;`, and in the keep-last-good branch, set a note. Balloon branch:
 
 ```cpp
                 m_profileNote = "Used the footprint saved in the project file: this step's sketch region grew after the file was saved.";
@@ -2871,7 +2994,14 @@ and next to `bool m_enabled = true;` (~267): `std::string m_status;`.
             refreshStatus();
 ```
 
-  Regions-missing branch (fires at load time AND after a later edit):
+  Regions-missing branch, keep-last-good (fires in-session AND after a load or a later edit), directly before its `return true;`:
+
+```cpp
+            m_profileNote = "Kept the last good shape: the sketch region this step was made from is gone from the sketch.";
+            refreshStatus();
+```
+
+  Regions-missing branch, load-time footprint (inside `if (useSaved)`, before `m_profile = m_recoveredProfile;`):
 
 ```cpp
             m_profileNote = "Used the footprint saved in the project file: the sketch region this step was made from is gone from the sketch.";
@@ -2988,7 +3118,7 @@ cmake --build build_new -j"$(sysctl -n hw.ncpu)"
 ctest --test-dir build_new --output-on-failure 2>&1 | tail -6
 ```
 
-Expected: `HistoryFlags` (3 cases) and the balloon test (now also asserting the flag) pass; the whole suite is green. The UI edits (`HistoryPanel.cpp`, the toast) are compile-checked by the full build but not exercised by a test: open a project in the app, edit the pad length of a sketch-on-face model with a hostless sketch, and confirm the `[!]` suffix and the tooltip on the pocket row.
+Expected: `HistoryFlags` (3 cases), the balloon test and the region-gone tests (now also asserting the flag, and that a single-region follow stays unflagged) pass; the whole suite is green. The UI edits (`HistoryPanel.cpp`, the toast) are compile-checked by the full build but not exercised by a test: open a project in the app, edit the pad length of a sketch-on-face model with a hostless sketch, and confirm the `[!]` suffix and the tooltip on the pocket row.
 
 - [ ] **Step 8: Commit**
 
@@ -3001,7 +3131,6 @@ git commit -m "history: queryable step status for the footprint fallback, lost h
 
 **Files:**
 - Modify: `docs/superpowers/specs/spec-onshape-grade-history/acceptance-cases.md` (point each case at its gtest)
-- Modify: `docs/superpowers/specs/spec-onshape-grade-history/SPEC.md` (carve-out in the determinism constraint, see Step 4)
 
 - [ ] **Step 1: Full suite on macOS (the CI job that runs `ctest`)**
 
@@ -3033,13 +3162,13 @@ Expected: all exit 0. If `units_audit.py` reports changes, the new status string
 
 The spec was already moved to `docs/superpowers/specs/spec-onshape-grade-history/` and its case E5 was already corrected (chamfer distance 6, face centroid at z = T - 3) and case H1c added on 2026-09-21; do not redo either. In `acceptance-cases.md` add a column or line mapping each case to its gtest (`HistoryTorture.E1c_*` (in-session shrink guards), `HistoryTorture.E2_...`, `HistoryTorture.E2b_...`, `HistoryTorture.H1_...`, `HistoryTorture.H1c_...`, `HistoryTorture.E5_...`, `ExtrudeRecoveredProfile.*`, `HistoryFlags.CutThatRemovesNothingIsFlagged`, ...). Change "Cases E2, E2b, E5, H1 and H1c must fail first, ..." to past tense: it is now history.
 
-In `SPEC.md`, Constraints, first bullet ("Replay is deterministic ..."): append `The regions-missing fallback (no recorded region lands in any region of the sketch, so the alternative is sweeping every region) keeps using the saved footprint after a reload; in-session it sweeps all regions. This is the one accepted divergence, until in-session ops also keep a footprint.` so the contract states what the code does.
+Add case H8 to `acceptance-cases.md`: region moved away from a multi-region sketch (two disjoint 10 x 10 squares, extrude A by 5, move A by +40 in x). Expected: the step keeps its last good profile (volume 500, region A at its old place) and is flagged, in-session and after a reload. At HEAD: after a reload 500 (via the saved footprint), in-session about 1000 (the unrelated region B is swept too). Map it to `ExtrudeRecoveredProfile.SeedMissFallsBackToFootprintNotAllRegions` (after reload) and `ExtrudeRecoveredProfile.RegionMovedAwayKeepsLastGoodProfileInSession`, and note that a single-region sketch keeps following the sketch (`ExtrudeRecoveredProfile.SingleRegionMovedAwayStillFollowsTheSketch`). `SPEC.md` needs no edit here: its CAP-3 success clause for this rule was written on 2026-09-21 and the determinism constraint stays strict.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add docs/superpowers/specs/spec-onshape-grade-history/acceptance-cases.md docs/superpowers/specs/spec-onshape-grade-history/SPEC.md
-git commit -m "spec: acceptance cases point at their gtests; record the regions-missing divergence"
+git add docs/superpowers/specs/spec-onshape-grade-history/acceptance-cases.md
+git commit -m "spec: acceptance cases point at their gtests; add case H8"
 ```
 
 ## Decisions and known gaps
@@ -3047,19 +3176,19 @@ git commit -m "spec: acceptance cases point at their gtests; record the regions-
 1. **`PushPullOp` is not changed.** Its `execute` (~303-900) mixes precomputed preview results, per-target profiles and body reuse; a sketch consumed by a push/pull keeps today's behaviour (absolute plane). A hostless sketch there is not flagged either, because the lost-face check lives in `ExtrudeOp`. Follow-up plan: a `applySketchHost` call ahead of `rebuildProfileFromSketch(doc, sketchId)` in `PushPullOp` plus the same status note, with its own tests.
 2. **Chamfer/fillet-created faces are flagged, not followed.** The face-lineage ids in `doc.bodyFaceIds` survived a replay in spike 2 and could host such sketches; that route was not tested inside a hook, so it is out of this plan. The lost-face status covers the silent-failure part of the problem (CAP-3).
 3. **`SketchPlugin.cpp` (~58) creates sketches on faces without a `sourceBody`.** Such sketches get no host and no lost-face flag. Setting `sourceBody` there is a separate change with UI implications.
-4. **The regions-missing fallback (branch 3) stays ungated, so reload and in-session differ there.** When no recorded seed lands in any region (the region was moved away or deleted), `rebuildProfileFromSketch` after a reload sweeps the saved footprint, while in-session it sweeps every region of the sketch (the #53 catastrophe for a multi-region sketch). The existing test `SeedMissFallsBackToFootprintNotAllRegions` pins the reload behaviour, so gating it would remove a protection instead of adding determinism. It is flagged on the step (Task 9) and recorded in the spec as the one accepted divergence. Follow-up: let an in-session op keep the profile it last swept, so both paths protect equally. A related residue: seeds are only the first 12 grid points of the ORIGINAL region, so an in-session (and now post-reload) shrink below the smallest seed fraction (x < 5 for a 40 wide face) leaves no seed inside, falls to all regions, and for a multi-region sketch sweeps unrelated regions; refreshing the seeds after a successful rebuild would close it.
+4. **Region gone: the step keeps its last good profile and is flagged, except in a single-region sketch.** Decided with the advisor on 2026-09-21 (CAP-3 clause in the spec): when the recorded region is gone from a sketch with other regions, `rebuildProfileFromSketch` keeps the profile the step already holds, flags it (Task 9), and never sweeps other regions or consults the saved footprint after a load; in-session and after a reload alike, so no divergence remains and no spec carve-out is needed. Trade-off to confirm with the owner: seed-miss detection cannot tell "moved or deleted" from "shrunk past every recorded seed", so in a multi-region sketch shrinking region A below the smallest seed fraction (x < 5 for a 40 wide region) now freezes its body and flags it, where HEAD swept every region. In a single-region sketch that case, and moving the whole sketch, keep following the sketch (`sketchFaces > 1` condition, tested by `SingleRegionMovedAwayStillFollowsTheSketch`); removing the condition gives the strict form but freezes those legitimate edits and breaks the H6-style narrowing scenario in Task 9. Follow-up: refresh the recorded seeds after every successful rebuild, which would close the shrink case for multi-region sketches too.
 5. **Hosts must be extrude caps or Wall faces of an `ExtrudeOp` with a sketch.** Custom extrude direction is unimplemented in `ExtrudeOp` (it behaves as Normal) and out of scope; draft angle leaves cap positions unchanged (spike 2, case U2).
 6. **`captureSketchHost` chooses the host by geometry** (cap plane coincides with the sketch plane, the pick lies inside a region of the host sketch, the host built or modified the picked body, latest host first). A cap shared coplanar by two extrudes of the same body whose footprints overlap the pick resolves to the later one.
 7. **`test_*` mirrors of `Application` functions.** `history_torture.h` copies `captureProjectHistory`, `rebuildHistoryFromProject` and `cascadeFromSketchEdit`. Drift between the copies and `Application` is possible; each mirror carries a comment naming its source. Extracting them into `core/` would remove the risk and is a worthwhile follow-up.
 8. **CAP-4, CAP-5 (draggable rollback bar) and CAP-8 (version snapshots) get separate plans.** The spec now includes CAP-8 and requires a visible, draggable rollback bar under CAP-5. Core already has `History::setBreakpoint/getBreakpoint`, and `HistoryPanel` draws the marker but offers "Set Breakpoint Here" only in a row context menu. `VersionManager` calls `ProjectIO::save(path, doc)` and `ProjectIO::load(path, doc)` without a `ProjectHistory` argument (`src/core/VersionManager.cpp` ~122 and ~156), so a restored snapshot probably has no editable history; this was not verified and belongs to the CAP-8 plan.
-9. **Untested here:** the UI parts of Task 9 (`[!]`, tooltip, toast) are compile-checked only; the tasks marked as using code from the probes (Tasks 4 to 9) were written from the spike code and not compiled in this planning session, only `history_torture.h`, `test_history_torture.cpp` (its original eleven cases) and the balloon test were compiled and run out-of-tree against HEAD. The `E1c_*`, `H1c_*`, partial-seed-match and no-seed tests, and the `SketchCaps` lifetime tests, are reasoned from the code and the H1c probe run.
+9. **Untested here:** the UI parts of Task 9 (`[!]`, tooltip, toast) are compile-checked only; the tasks marked as using code from the probes (Tasks 4 to 9) were written from the spike code and not compiled in this planning session, only `history_torture.h`, `test_history_torture.cpp` (its original eleven cases) and the balloon test were compiled and run out-of-tree against HEAD. The `E1c_*`, `H1c_*`, partial-seed-match, no-seed, region-moved-away (in-session twin) and single-region tests, and the `SketchCaps` lifetime tests, are reasoned from the code and the H1c probe run.
 
 ## Self-Review
 
 **Spec coverage.**
 - CAP-1 Face-attached sketches: Tasks 4-8 (E2, E2b, reload, bottom cap, symmetric, chain, wall, suppressed, detached) and Task 3 (the E5 chamfer-migration side finding listed under CAP-1 success). The success clause "H3 boss inserted upstream leaves the pocket on the original top face" is covered by the chain test plus `H3` being unchanged behaviour; a dedicated H3 gtest is not included (the boss variant of `Params` exists but no case uses it), see the gap note below.
-- CAP-2: Task 2 (`H1` x3, `H1c` x2, the in-session `E1c` checkpoints, and unit tests for balloon, partial seed match, no seeds and the existing seed miss). Branch 3 (regions missing) is deliberately not gated; see gap 4 and the spec carve-out in Task 10.
-- CAP-3: Task 9 (three flags, the first covering all four saved-footprint fallbacks; queryable, shown on the row); the "H6 flags the fillet as disabled" half already exists in `cascadeFromSketchEdit` (disable-and-retry plus toast) and is not re-tested here.
+- CAP-2: Task 2 (`H1` x3, `H1c` x2, the in-session `E1c` checkpoints, and unit tests for balloon, partial seed match, no seeds and the existing seed miss). All four saved-footprint uses are load-time only; the regions-missing branch is replaced by the keep-last-good rule (case H8, gap 4), with no spec carve-out.
+- CAP-3: Task 9 (three flags, the first covering the load-time footprint fallbacks and the keep-last-good case, in-session and after a load; queryable, shown on the row); the "H6 flags the fillet as disabled" half already exists in `cascadeFromSketchEdit` (disable-and-retry plus toast) and is not re-tested here.
 - CAP-4, CAP-5 (including the draggable rollback bar), CAP-6, CAP-8 (version snapshots): out of scope by design (separate plans).
 - CAP-7: Tasks 1 and 10 (the suite runs under `ctest`; Linux CI gap documented in Task 10 Step 3).
 - Constraints: determinism (Task 2, 7), old files (Task 4 tests), no stderr-only signalling (Task 9), C++ rules (all snippets use `catch (...)` around OCCT, no ImGui in `core/`/`modeling/`), serializable ids (Task 4).
