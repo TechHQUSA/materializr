@@ -1,0 +1,20 @@
+--- src/modeling/ExtrudeOp.cpp	2026-09-11 17:21:27
++++ docs/superpowers/specs/spec-onshape-grade-history/probes/ExtrudeOp_hook.cpp	2026-09-21 11:36:44
+@@ -1,3 +1,4 @@
++#include <functional>
+ #include "ui/LengthField.h"
+ #include "core/Units.h"
+ #include "../core/NumFormat.h"
+@@ -318,10 +319,12 @@
+ }
+ } // namespace
+ 
++std::function<void(Document&, int, ExtrudeOp&)> g_extrudeHook;   // SPIKE-2 hook (temporary copy only)
+ bool ExtrudeOp::execute(Document& doc) {
+     if (m_profile.IsNull()) {
+         return false;
+     }
++    if (g_extrudeHook && m_sketchId >= 0) g_extrudeHook(doc, m_sketchId, *this);
+ 
+     try {
+         // Record WHICH regions this extrude uses (#53): one interior point

@@ -1,0 +1,126 @@
+---- U1a Symmetric pad 10->20, sketch on +cap [off(today)]  S2 plane z=5.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=23748.673 fresh=23748.673 err=0.0000% cylEq=0
+        got   [r4.00@(10.0,15.0) z-0.0..5.0]
+        fresh [r4.00@(10.0,15.0) z5.0..10.0]
+---- U1a Symmetric pad 10->20, sketch on +cap [B-composed(real hook)]  S2 plane z=10.000 [S2 moved +5.000] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=23748.673 fresh=23748.673 err=0.0000% cylEq=1
+---- U1a Symmetric pad 10->20, sketch on +cap [B-composed,no profile rebuild]  S2 plane z=10.000 [S2 moved +5.000] -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=23748.673 fresh=23748.673 err=0.0000% cylEq=0
+        got   [r4.00@(10.0,15.0) z-0.0..5.0]
+        fresh [r4.00@(10.0,15.0) z5.0..10.0]
+---- U1b Custom direction: pad volume 11748.673 vs Normal 11748.673 (equal => Custom == Normal today; ExtrudeOp has no custom vector)
+---- U2a draft 5deg pad 10->20 [off(today)]  S2 plane z=10.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=21380.636 fresh=21380.636 err=0.0000% cylEq=0
+        got   [r4.00@(10.0,15.0) z5.0..10.0]
+        fresh [r4.00@(10.0,15.0) z15.0..20.0]
+---- U2a draft 5deg pad 10->20 [B-composed(real hook)]  S2 plane z=20.000 [S2 moved +10.000] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=21380.636 fresh=21380.636 err=0.0000% cylEq=1
+---- U2b edit draft 5->10deg (cap must not move) [off(today)]  S2 plane z=10.000 -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=10555.839 fresh=10555.839 err=0.0000% cylEq=1
+---- U2b edit draft 5->10deg (cap must not move) [B-composed(real hook)]  S2 plane z=10.000 -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=10555.839 fresh=10555.839 err=0.0000% cylEq=1
+---- U3 sketch on CHAMFER face, pad 10->20 [off(today)]  S2 plane z=7.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=23445.863 fresh=23445.863 err=0.0000% cylEq=0
+        got   [r1.50@(37.0,15.0) z4.5..8.1]
+        fresh [r1.50@(37.0,15.0) z14.5..18.1]
+---- U3 sketch on CHAMFER face, pad 10->20 [B-composed(real hook)]  S2 plane z=7.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=23445.863 fresh=23445.863 err=0.0000% cylEq=0
+        got   [r1.50@(37.0,15.0) z4.5..8.1]
+        fresh [r1.50@(37.0,15.0) z14.5..18.1]
+---- U3d sketch on CHAMFER face, pad 10->15 (no chamfer migration) [off(today)]  S2 plane z=7.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=17445.863 fresh=17445.863 err=0.0000% cylEq=0
+        got   [r1.50@(37.0,15.0) z4.5..8.1]
+        fresh [r1.50@(37.0,15.0) z9.5..13.1]
+---- U3d sketch on CHAMFER face, pad 10->15 (no chamfer migration) [B-composed(real hook)]  S2 plane z=7.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=17445.863 fresh=17445.863 err=0.0000% cylEq=0
+        got   [r1.50@(37.0,15.0) z4.5..8.1]
+        fresh [r1.50@(37.0,15.0) z9.5..13.1]
+---- U3b naming the chamfer face: FaceAnchor kind=None ; face-lineage ids on that face = 1 [7,]
+        fresh chamfer face centroid(37.00,15.00,17.00) x+z=54.00
+        after pad 10->T replay(ok=1): faces carrying the first id = 1  id 7 -> planar face normal(0.71,-0.00,-0.71) centroid(37.00,15.00,3.00) x+z=40.00
+---- U3c chamfer on TOP rim edge, pad 10->T (real editStep, no host hook involved): T=12: chamfer face z=9.00 (expected 9.00) ok; T=15: chamfer face z=12.00 (expected 12.00) ok; T=19: chamfer face z=16.00 (expected 16.00) ok; T=20: chamfer face z=3.00 (expected 17.00) MIGRATED; T=25: chamfer face z=3.00 (expected 22.00) MIGRATED;
+---- U4 sketch on WALL x=W, width 40->60 [off(today)]  S2 plane z=0.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=17886.903 fresh=17886.903 err=0.0000% cylEq=0
+        got   [r3.00@(40.0,15.0) z2.0..8.0]
+        fresh [r3.00@(60.0,15.0) z2.0..8.0]
+---- U4 sketch on WALL x=W, width 40->60 [B-composed(real hook)]  S2 plane z=0.000 [S2 moved +20.000] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=17886.903 fresh=17886.903 err=0.0000% cylEq=1
+---- U5a sketch on POCKET FLOOR (2-level chain), pad 10->20 [off(today)]  S2 plane z=10.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=23734.535 fresh=23734.535 err=0.0000% cylEq=0
+        got   [r1.50@(10.0,15.0) z3.0..5.0][r4.00@(10.0,15.0) z5.0..10.0]
+        fresh [r1.50@(10.0,15.0) z13.0..15.0][r4.00@(10.0,15.0) z15.0..20.0]
+---- U5a sketch on POCKET FLOOR (2-level chain), pad 10->20 [B-composed(real hook)]  S2 plane z=20.000 [S2 moved +10.000] [S3 moved +10.000] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=23734.535 fresh=23734.535 err=0.0000% cylEq=1
+---- U5a sketch on POCKET FLOOR (2-level chain), pad 10->20 [B-naive(spike1 formula)]  S2 plane z=20.000 [S2 moved +10.000] -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=23734.535 fresh=23734.535 err=0.0000% cylEq=0
+        got   [r1.50@(10.0,15.0) z3.0..5.0][r4.00@(10.0,15.0) z15.0..20.0]
+        fresh [r1.50@(10.0,15.0) z13.0..15.0][r4.00@(10.0,15.0) z15.0..20.0]
+---- U5b sketch on face of UNION of two pads, edit pad A 10->20 (B stays 10) [off(today)]  S2 plane z=10.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=26748.673 fresh=26748.673 err=0.0000% cylEq=0
+        got   [r4.00@(10.0,15.0) z5.0..10.0]
+        fresh [r4.00@(10.0,15.0) z15.0..20.0]
+---- U5b sketch on face of UNION of two pads, edit pad A 10->20 (B stays 10) [B-composed(real hook)]  S2 plane z=20.000 [S3 moved +10.000] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=26748.673 fresh=26748.673 err=0.0000% cylEq=1
+---- U6a boss chain: S3 on boss top on pad top, pad 10->20 [off(today)]  S2 plane z=10.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=3 vol=23723.540 fresh=24123.540 err=1.6581% cylEq=0
+        got   [r2.00@(30.0,15.0) z12.0..14.0][r4.00@(10.0,15.0) z5.0..10.0]
+        fresh [r2.00@(30.0,15.0) z22.0..24.0][r4.00@(10.0,15.0) z15.0..20.0]
+---- U6a boss chain: S3 on boss top on pad top, pad 10->20 [B-naive(spike1 formula)]  S2 plane z=20.000 [S2 moved +10.000] [S3 moved +10.000] -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=24123.540 fresh=24123.540 err=0.0000% cylEq=0
+        got   [r2.00@(30.0,15.0) z12.0..14.0][r4.00@(10.0,15.0) z15.0..20.0]
+        fresh [r2.00@(30.0,15.0) z22.0..24.0][r4.00@(10.0,15.0) z15.0..20.0]
+---- U6a boss chain: S3 on boss top on pad top, pad 10->20 [B-composed(real hook)]  S2 plane z=20.000 [S2 moved +10.000] [S3 moved +10.000] [S4 moved +10.000] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=24123.540 fresh=24123.540 err=0.0000% cylEq=1
+---- U6b two sketches on the same host cap, pad 10->20 [off(today)]  S2 plane z=10.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=3 vol=23663.850 fresh=23663.850 err=0.0000% cylEq=0
+        got   [r3.00@(25.0,20.0) z7.0..10.0][r4.00@(10.0,15.0) z5.0..10.0]
+        fresh [r3.00@(25.0,20.0) z17.0..20.0][r4.00@(10.0,15.0) z15.0..20.0]
+---- U6b two sketches on the same host cap, pad 10->20 [B-composed(real hook)]  S2 plane z=20.000 [S2 moved +10.000] [S3 moved +10.000] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=23663.850 fresh=23663.850 err=0.0000% cylEq=1
+---- U6c suppress boss then re-enable (compare to untouched build)  S3 z 14.000000->14.000000 [host suppressed: skipped] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=12123.540 fresh=12123.540 err=0.0000% cylEq=1
+---- U7a body moved (TransformOp + SketchTransformOp) then pad 10->20 [off(today)]  S2 plane z=10.000 -> FAIL
+        replayOk=1 valid=1 solids=1 shells=2 vol=23748.673 fresh=23748.673 err=0.0000% cylEq=0
+        got   [r4.00@(110.0,65.0) z5.0..10.0]
+        fresh [r4.00@(110.0,65.0) z15.0..20.0]
+---- U7a body moved (TransformOp + SketchTransformOp) then pad 10->20 [B-composed(real hook)]  S2 plane z=10.000 [S2 moved +10.000] -> PASS
+        replayOk=1 valid=1 solids=1 shells=1 vol=23748.673 fresh=23748.673 err=0.0000% cylEq=1
+---- U7b rigid-motion invariance (real hook, rotated+translated S1/S2): no-op when unchanged=1 ; after pad 10->20 plane offset from expected = 1.06e-15 along its normal
+---- U7c DETACHED S2, pad 10->20 (real hook): replayOk=1 S2 plane z=10.000 hook notes='' -> PASS (hook skipped) (detached sketch left alone = today's behaviour by design)
+---- U8 forward-compat (file written with an extra HOST line inside S2's sketch block, read by today's reader): saved=1 inserted=1
+        no-HOST file : load.success=1 sketches=2 S2.plane.z=10.000 S2.points=1 historySteps=2 bakedSteps=0 bodyVol=11748.673
+        with-HOST    : load.success=1 sketches=2 S2.plane.z=10.000 S2.points=1 historySteps=2 bakedSteps=0 bodyVol=11748.673
+
+=== SUMMARY ===
+U1a Symmetric pad 10->20, sketch on +cap                                       off(today)                     FAIL
+U1a Symmetric pad 10->20, sketch on +cap                                       B-composed(real hook)          PASS
+U1a Symmetric pad 10->20, sketch on +cap                                       B-composed,no profile rebuild  FAIL
+U1b Custom direction                                                           -                              N-A
+U2a draft 5deg pad 10->20                                                      off(today)                     FAIL
+U2a draft 5deg pad 10->20                                                      B-composed(real hook)          PASS
+U2b edit draft 5->10deg (cap must not move)                                    off(today)                     PASS
+U2b edit draft 5->10deg (cap must not move)                                    B-composed(real hook)          PASS
+U3 sketch on CHAMFER face, pad 10->20                                          off(today)                     FAIL
+U3 sketch on CHAMFER face, pad 10->20                                          B-composed(real hook)          FAIL
+U3d sketch on CHAMFER face, pad 10->15 (no chamfer migration)                  off(today)                     FAIL
+U3d sketch on CHAMFER face, pad 10->15 (no chamfer migration)                  B-composed(real hook)          FAIL
+U3b chamfer-face naming                                                        -                              INFO
+U3c top-rim chamfer follows pad length                                         -                              INFO
+U4 sketch on WALL x=W, width 40->60                                            off(today)                     FAIL
+U4 sketch on WALL x=W, width 40->60                                            B-composed(real hook)          PASS
+U5a sketch on POCKET FLOOR (2-level chain), pad 10->20                         off(today)                     FAIL
+U5a sketch on POCKET FLOOR (2-level chain), pad 10->20                         B-composed(real hook)          PASS
+U5a sketch on POCKET FLOOR (2-level chain), pad 10->20                         B-naive(spike1 formula)        FAIL
+U5b sketch on face of UNION of two pads, edit pad A 10->20 (B stays 10)        off(today)                     FAIL
+U5b sketch on face of UNION of two pads, edit pad A 10->20 (B stays 10)        B-composed(real hook)          PASS
+U6a boss chain: S3 on boss top on pad top, pad 10->20                          off(today)                     FAIL
+U6a boss chain: S3 on boss top on pad top, pad 10->20                          B-naive(spike1 formula)        FAIL
+U6a boss chain: S3 on boss top on pad top, pad 10->20                          B-composed(real hook)          PASS
+U6b two sketches on the same host cap, pad 10->20                              off(today)                     FAIL
+U6b two sketches on the same host cap, pad 10->20                              B-composed(real hook)          PASS
+U6c suppress+re-enable host of S3                                              B-composed(real hook)          PASS
+U7a body moved (TransformOp + SketchTransformOp) then pad 10->20               off(today)                     FAIL
+U7a body moved (TransformOp + SketchTransformOp) then pad 10->20               B-composed(real hook)          PASS
+U7b rigid-motion invariance                                                    B-composed(real hook)          PASS
+U7c detached sketch ignored by hook                                            B-composed(real hook)          PASS
+U8 unknown HOST line ignored by current reader                                 -                              PASS
