@@ -27,6 +27,7 @@ CAT = [
     # ---- Tools (the rail catalogue: "identifying things in the app") -------
     E("Select",             "Seleccionar","Selecionar","Sélectionner","Auswählen","Seleziona"),
     # ---- Display units (Settings > Units) ----------------------------------
+    E("Toggle Construction","Alternar construcción","Alternar construção","Basculer en construction","Konstruktion umschalten","Attiva/disattiva costruzione"),
     E("Units",              "Unidades","Unidades","Unités","Einheiten","Unità"),
     E("Display unit",       "Unidad de visualización","Unidade de exibição","Unité d'affichage","Anzeigeeinheit","Unità di visualizzazione"),
     E("Millimetres",        "Milímetros","Milímetros","Millimètres","Millimeter","Millimetri"),

@@ -2292,10 +2292,12 @@ void SketchTool::selectAll() {
     m_selectedLines.clear();
     m_selectedCircles.clear();
     m_selectedArcs.clear();
+    m_selectedSplines.clear();
     for (const auto& p : m_sketch->getPoints())  m_selectedPoints.insert(p.id);
     for (const auto& l : m_sketch->getLines())   m_selectedLines.insert(l.id);
     for (const auto& c : m_sketch->getCircles()) m_selectedCircles.insert(c.id);
     for (const auto& a : m_sketch->getArcs())    m_selectedArcs.insert(a.id);
+    for (const auto& s : m_sketch->getSplines()) m_selectedSplines.insert(s.id);
 }
 
 void SketchTool::handleSelectTool(glm::vec2 pos) {
@@ -3921,36 +3923,47 @@ void SketchTool::commitMirror(std::set<int>& outPoints, std::set<int>& outLines)
     for (int id : m_mirrorPoints) { int nid = remapPt(id); if (nid >= 0) outPoints.insert(nid); }
     for (int lid : m_mirrorLines)
         for (const auto& l : m_sketch->getLines()) if (l.id == lid) {
+            // Read before any add*: it can reallocate the vector `l` lives in.
+            const bool wasC = l.isConstruction;
             int s = remapPt(l.startPointId), e = remapPt(l.endPointId);
             if (s >= 0 && e >= 0 && s != e) {
                 int nl = m_sketch->addLine(s, e);
+                m_sketch->setConstruction(nl, wasC);
                 outLines.insert(nl); outPoints.insert(s); outPoints.insert(e);
             }
             break;
         }
     for (int cid : m_mirrorCircles)
         for (const auto& c : m_sketch->getCircles()) if (c.id == cid) {
+            const bool wasC = c.isConstruction;
+            const double r = c.radius;
             int ctr = remapPt(c.centerPointId);
-            if (ctr >= 0) { m_sketch->addCircle(ctr, c.radius); outPoints.insert(ctr); }
+            if (ctr >= 0) {
+                m_sketch->setConstruction(m_sketch->addCircle(ctr, r), wasC);
+                outPoints.insert(ctr);
+            }
             break;
         }
     for (int aid : m_mirrorArcs)
         for (const auto& a : m_sketch->getArcs()) if (a.id == aid) {
+            const bool wasC = a.isConstruction;
+            const double r = a.radius;
             int ctr = remapPt(a.centerPointId);
             int s = remapPt(a.startPointId), e = remapPt(a.endPointId);
             // Reflection reverses winding - swap start/end so the rebuilt arc
             // keeps the same swept (minor) span on the mirrored side.
             if (ctr >= 0 && s >= 0 && e >= 0) {
-                m_sketch->addArc(ctr, e, s, a.radius);
+                m_sketch->setConstruction(m_sketch->addArc(ctr, e, s, r), wasC);
                 outPoints.insert(s); outPoints.insert(e); outPoints.insert(ctr);
             }
             break;
         }
     for (int sid : m_mirrorSplines)
         for (const auto& sp : m_sketch->getSplines()) if (sp.id == sid) {
+            const bool wasC = sp.isConstruction;
             std::vector<int> cps;
             for (int cp : sp.controlPointIds) { int n2 = remapPt(cp); if (n2 >= 0) cps.push_back(n2); }
-            if (cps.size() >= 2) m_sketch->addSpline(cps);
+            if (cps.size() >= 2) m_sketch->setConstruction(m_sketch->addSpline(cps), wasC);
             for (int n2 : cps) outPoints.insert(n2);
             break;
         }
@@ -4019,6 +4032,8 @@ void SketchTool::handleOffsetTool(glm::vec2 pos) {
 void SketchTool::commitOffset(std::set<int>& outPoints, std::set<int>& outElements) {
     m_offsetCommitRequested = false;
     if (!m_sketch || !m_offsetResult.valid) return;
+    // Offset output is always profile geometry, even from a construction
+    // source: offsetting a reference line is how you get a real edge at a gap.
     applyOffset(*m_sketch, m_offsetResult,
                 // EXACT: offset endpoints are generated, so committing the
                 // same preview must give the same connectivity at any zoom.

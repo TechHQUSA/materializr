@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <vector>
+#include <set>
 #include <string>
 #include <memory>
 #include <TopoDS_Wire.hxx>
@@ -103,6 +104,17 @@ public:
     bool appendSplineControlPoint(int splineId, int pointId);
     bool popSplineControlPoint(int splineId);   // false if <2 would remain
     int addPolygon(int centerPtId, double radius, int sides, double rotationRad = 0.0);
+
+    // Construction geometry: kept in the solver as a reference, never part of
+    // a profile, region or divider. Ids are unique across element kinds, so
+    // one id finds the line, circle, arc or spline it names.
+    bool isConstructionElement(int id) const;
+    bool setConstruction(int id, bool on);    // true when the flag changed
+    // Flips each listed element independently (twice restores a mixed
+    // selection) and resyncs the polygons that own a flipped line. Returns
+    // how many element flags changed; unknown ids are ignored.
+    int toggleConstruction(const std::set<int>& lines, const std::set<int>& circles,
+                           const std::set<int>& arcs, const std::set<int>& splines);
 
     // Element access
     const std::vector<SketchLine>& getLines() const;

@@ -648,6 +648,9 @@ private:
     // doesn't match the constraint's requirements. Routed from the toolbar
     // Constraints section; constraints are always opt-in.
     void applySketchConstraint(ConstraintType type);
+    // X / context menu: flip the selected lines, circles, arcs and splines
+    // between profile and construction geometry (one undo step).
+    void toggleSketchConstruction();
 
     // Commit the Dimension tool's resolved pending dimension: one undoable
     // constraint add (or value+label update when the same pair is already

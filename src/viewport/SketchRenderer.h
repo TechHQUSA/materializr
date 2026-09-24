@@ -132,6 +132,15 @@ private:
     void freeEntry(SketchCacheEntry& e);
     std::uint64_t contentSignature(const Sketch* sketch) const;
 
+    // Construction geometry: one element's 2D polyline goes solid into
+    // `normal`, or dashed into `construction`, as GL_LINES world vertices.
+    void appendElement(const Sketch* sketch, const std::vector<glm::vec2>& poly,
+                       bool isConstruction, float globalDash,
+                       std::vector<float>& normal, std::vector<float>& construction) const;
+    float constructionDash(const Sketch* sketch) const; // bounds diagonal / 120
+    void drawGeometryPasses(const std::vector<float>& normal,
+                            const std::vector<float>& construction, const glm::mat4& vp);
+
     // Frame-local point lookup: Sketch::getPoint is a linear scan, and the
     // draw passes called it 1-3× per element - O(elements × points) per
     // sketch per frame. Built once per render() from getPoints(); pointers

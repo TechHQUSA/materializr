@@ -2385,8 +2385,11 @@ void Application::updateSketchPattern() {
                 if (l.id != lid) continue;
                 auto sIt = remap.find(l.startPointId);
                 auto eIt = remap.find(l.endPointId);
-                if (sIt != remap.end() && eIt != remap.end())
-                    m_activeSketch->addLine(sIt->second, eIt->second);
+                if (sIt != remap.end() && eIt != remap.end()) {
+                    const bool wasC = l.isConstruction; // before add* reallocates
+                    m_activeSketch->setConstruction(
+                        m_activeSketch->addLine(sIt->second, eIt->second), wasC);
+                }
                 break;
             }
         }
@@ -2394,7 +2397,9 @@ void Application::updateSketchPattern() {
         for (const auto& c : circles) {
             if (!m_sketchPatternCircles.count(c.id)) continue;
             auto it = remap.find(c.centerPointId);
-            if (it != remap.end()) m_activeSketch->addCircle(it->second, c.radius);
+            if (it != remap.end())
+                m_activeSketch->setConstruction(
+                    m_activeSketch->addCircle(it->second, c.radius), c.isConstruction);
         }
         auto arcs = m_activeSketch->getArcs();
         for (const auto& a : arcs) {
@@ -2403,7 +2408,9 @@ void Application::updateSketchPattern() {
             auto is = remap.find(a.startPointId);
             auto ie = remap.find(a.endPointId);
             if (ic != remap.end() && is != remap.end() && ie != remap.end())
-                m_activeSketch->addArc(ic->second, is->second, ie->second, a.radius);
+                m_activeSketch->setConstruction(
+                    m_activeSketch->addArc(ic->second, is->second, ie->second, a.radius),
+                    a.isConstruction);
         }
     }
 }

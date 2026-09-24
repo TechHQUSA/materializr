@@ -135,6 +135,27 @@ std::string SketchEditOp::description() const {
         }
     }
 
+    // Same elements, different construction flags: a construction toggle.
+    {
+        int on = 0, off = 0;
+        bool sameIds = true;
+        auto cmp = [&](const auto& bv, const auto& av) {
+            if (bv.size() != av.size()) { sameIds = false; return; }
+            for (size_t i = 0; i < av.size(); ++i) {
+                if (bv[i].id != av[i].id) { sameIds = false; return; }
+                if (bv[i].isConstruction != av[i].isConstruction)
+                    ++(av[i].isConstruction ? on : off);
+            }
+        };
+        cmp(m_before->getLines(), m_after->getLines());
+        cmp(m_before->getCircles(), m_after->getCircles());
+        cmp(m_before->getArcs(), m_after->getArcs());
+        cmp(m_before->getSplines(), m_after->getSplines());
+        if (sameIds && (on || off))
+            return off == 0 ? "Construction on"
+                 : on == 0  ? "Construction off" : "Toggle construction";
+    }
+
     // No constraint diff - describe the GEOMETRY that was added, measured
     // directly off the snapshot (no constraint required). Turns the generic
     // "Add sketch element" into "Rectangle 80 × 45 mm", "Circle Ø20 mm", etc.,

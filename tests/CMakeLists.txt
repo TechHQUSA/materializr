@@ -639,6 +639,15 @@ add_executable(test_sketch_regions test_sketch_regions.cpp)
 target_link_libraries(test_sketch_regions PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_sketch_regions COMMAND test_sketch_regions)
 
+# test_sketch_construction - construction geometry: toggle, profile exclusion, copy, undo, dashes
+# The mirror case pulls in SketchTool.cpp: same extra sources as test_sketch_offset.
+add_executable(test_sketch_construction test_sketch_construction.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/TextSketchOp.cpp
+    ${CMAKE_SOURCE_DIR}/src/modeling/SvgImport.cpp)
+target_link_libraries(test_sketch_construction PRIVATE materializr_core gtest gtest_main
+    TKV3d TKService)
+add_test(NAME test_sketch_construction COMMAND test_sketch_construction)
+
 # probe_shell - diagnostic: reproduce Shell crash/failure headless (not ctest)
 add_executable(probe_shell probe_shell.cpp)
 target_link_libraries(probe_shell PRIVATE materializr_core)

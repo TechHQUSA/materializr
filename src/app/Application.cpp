@@ -80,6 +80,7 @@ inline void resetFpuForOcct() {
 #include "ui/MeasureTool.h"
 #include "ui/UpdateChecker.h"
 #include "modeling/Sketch.h"
+#include "modeling/SketchEditSignature.h"
 #include "viewport/GridScale.h"
 #include "modeling/ThreadOp.h"
 #include "modeling/CopyOp.h"
@@ -2589,7 +2590,9 @@ void Application::handleToolAction(int action) {
                     auto sIt = remap.find(l.startPointId);
                     auto eIt = remap.find(l.endPointId);
                     if (sIt != remap.end() && eIt != remap.end()) {
+                        const bool wasC = l.isConstruction; // before add* reallocates
                         int newLine = m_activeSketch->addLine(sIt->second, eIt->second);
+                        m_activeSketch->setConstruction(newLine, wasC);
                         newLineIds.insert(newLine);
                     }
                     break;
@@ -3230,19 +3233,23 @@ void Application::handleShortcuts() {
                         auto a = pmap.find(l.startPointId);
                         auto b = pmap.find(l.endPointId);
                         if (a != pmap.end() && b != pmap.end())
-                            dst->addLine(a->second, b->second);
+                            dst->setConstruction(dst->addLine(a->second, b->second),
+                                                 l.isConstruction);
                     }
                     for (const auto& c : src->getCircles()) {
                         auto cp = pmap.find(c.centerPointId);
                         if (cp != pmap.end())
-                            dst->addCircle(cp->second, c.radius);
+                            dst->setConstruction(dst->addCircle(cp->second, c.radius),
+                                                 c.isConstruction);
                     }
                     for (const auto& arc : src->getArcs()) {
                         auto cp = pmap.find(arc.centerPointId);
                         auto sp = pmap.find(arc.startPointId);
                         auto ep = pmap.find(arc.endPointId);
                         if (cp != pmap.end() && sp != pmap.end() && ep != pmap.end())
-                            dst->addArc(cp->second, sp->second, ep->second, arc.radius);
+                            dst->setConstruction(
+                                dst->addArc(cp->second, sp->second, ep->second, arc.radius),
+                                arc.isConstruction);
                     }
                     int newId = m_document->addSketch(dst,
                                   m_document->getSketchName(first.sketchId) + " copy");
@@ -3467,6 +3474,12 @@ void Application::handleShortcuts() {
     // Gizmo mode switching. WantTextInput is true while an InputText (rename
     // field, dimension input, etc.) has focus - letting W/E/R fire there both
     // switches gizmo mode AND inserts the character, which is rude.
+    // X = toggle construction on the sketch selection (Fusion's key).
+    if (m_inSketchMode && !io.KeyCtrl && !io.KeySuper && !io.WantTextInput &&
+        ImGui::IsKeyPressed(ImGuiKey_X, false) && m_sketchTool &&
+        m_sketchTool->hasElementSelection()) {
+        toggleSketchConstruction();
+    }
     if (!m_inSketchMode && !io.KeyCtrl && !io.WantTextInput) {
         bool changed = false;
         if (ImGui::IsKeyPressed(ImGuiKey_W)) {
@@ -6143,6 +6156,24 @@ void Application::enterSketchOnFace(const TopoDS_Face& face, int sourceBodyId) {
     alignCameraToActiveSketch();
 }
 
+void Application::toggleSketchConstruction() {
+    if (!m_inSketchMode || !m_activeSketch || !m_sketchTool) return;
+    int changed = 0;
+    recordSketchMutation([&]{
+        changed = m_activeSketch->toggleConstruction(
+            m_sketchTool->getSelectedLines(), m_sketchTool->getSelectedCircles(),
+            m_sketchTool->getSelectedArcs(), m_sketchTool->getSelectedSplines());
+    });
+    if (changed == 0) {
+        showToast("Select lines, circles, arcs or splines to toggle construction.");
+        return;
+    }
+    // Regions change, so bodies built from this sketch must re-derive.
+    if (m_eventBus && m_activeSketchId >= 0)
+        m_eventBus->publish(SketchEditedEvent{m_activeSketchId});
+    markDirty();
+}
+
 void Application::applySketchConstraint(ConstraintType type) {
     if (!m_inSketchMode || !m_activeSketch || !m_sketchTool || !m_sketchSolver) return;
 
@@ -6535,64 +6566,7 @@ void Application::applyPendingDimension() {
 
 void Application::recordSketchMutation(const std::function<void()>& mutator) {
     if (!m_activeSketch) { mutator(); return; }
-    // Signature includes counts AND element IDs so that swaps (trim line→line,
-    // trim circle→arc) register as a mutation even though counts may be equal.
-    auto signature = [](const Sketch& s) {
-        size_t h = 1469598103934665603ull;
-        auto mix = [&](size_t v) { h = (h ^ v) * 1099511628211ull; };
-        // Hash point positions and circle/arc radii too (quantised to 1e-4 mm)
-        // so a pure move/resize - a line length, rectangle W×H, or arc sweep
-        // edit that keeps every id and count fixed - still registers as a
-        // mutation and gets its own undoable history step.
-        auto mixPos = [&](glm::vec2 p) {
-            mix(static_cast<size_t>(std::llround(p.x * 1e4)));
-            mix(static_cast<size_t>(std::llround(p.y * 1e4)));
-        };
-        mix(s.getPoints().size());
-        for (const auto& p : s.getPoints()) { mix(static_cast<size_t>(p.id)); mixPos(p.pos); }
-        mix(s.getLines().size());
-        for (const auto& l : s.getLines()) mix(static_cast<size_t>(l.id));
-        mix(s.getCircles().size());
-        for (const auto& c : s.getCircles()) {
-            mix(static_cast<size_t>(c.id));
-            mix(static_cast<size_t>(std::llround(c.radius * 1e4)));
-        }
-        mix(s.getArcs().size());
-        for (const auto& a : s.getArcs()) {
-            mix(static_cast<size_t>(a.id));
-            mix(static_cast<size_t>(std::llround(a.radius * 1e4)));
-        }
-        mix(s.getSplines().size());
-        for (const auto& sp : s.getSplines()) mix(static_cast<size_t>(sp.id));
-        mix(s.getPolygons().size());
-        for (const auto& p : s.getPolygons()) mix(static_cast<size_t>(p.id));
-        // Constraints too - including their values so an edit (not just an
-        // add / remove) registers as a mutation and pushes a history step.
-        mix(s.getConstraints().size());
-        for (const auto& c : s.getConstraints()) {
-            mix(static_cast<size_t>(c.id));
-            mix(static_cast<size_t>(c.type));
-            mix(static_cast<size_t>(c.entityA));
-            mix(static_cast<size_t>(c.entityB));
-            size_t vb; std::memcpy(&vb, &c.value, sizeof(vb));
-            mix(vb);
-            std::memcpy(&vb, &c.valueY, sizeof(vb));
-            mix(vb);
-            // Label offsets too: a dedup-replace that only re-places a
-            // label (value bitwise-equal) must still register as a
-            // mutation, or the re-placement gets no undo step.
-            std::memcpy(&vb, &c.labelOffX, sizeof(vb));
-            mix(vb);
-            std::memcpy(&vb, &c.labelOffY, sizeof(vb));
-            mix(vb);
-            // Driving/reference too - promoting a dimension changes no
-            // number, so without this the toggle hashes identically and
-            // recordSketchMutation skips the history push entirely.
-            mix(static_cast<size_t>(c.isDriving ? 1 : 0));
-        }
-        return h;
-    };
-    size_t beforeSig = signature(*m_activeSketch);
+    size_t beforeSig = materializr::sketchEditSignature(*m_activeSketch);
     auto before = std::make_shared<Sketch>(*m_activeSketch);
     // Fold a deferred anchor snapshot (from the first click of a line chain) in
     // as the "before", so the anchor + first segment undo as ONE step. Drop it
@@ -6621,7 +6595,7 @@ void Application::recordSketchMutation(const std::function<void()>& mutator) {
     }
     m_deferredSketchBefore.reset();
     m_deferredSketchOwner = nullptr;
-    size_t afterSig = signature(*m_activeSketch);
+    size_t afterSig = materializr::sketchEditSignature(*m_activeSketch);
     if (afterSig == beforeSig) return; // nothing structural changed → no history step
     auto after = std::make_shared<Sketch>(*m_activeSketch);
     auto op = std::make_unique<SketchEditOp>(m_activeSketch, std::move(before), std::move(after));

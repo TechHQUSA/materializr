@@ -12,6 +12,7 @@ struct TrEntry { const char* en; const char* tr; };
 // --- Spanish ---
 inline const TrEntry kEsCatalogue[] = {
     { "Select", "Seleccionar" },
+    { "Toggle Construction", "Alternar construcci\xc3""\xb3""n" },
     { "Units", "Unidades" },
     { "Display unit", "Unidad de visualizaci\xc3""\xb3""n" },
     { "Millimetres", "Mil\xc3""\xad""metros" },
@@ -1204,11 +1205,12 @@ inline const TrEntry kEsCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Cierra este di\xc3""\xa1""logo. Cada plano conserva lo que hayas colocado (o no) - vuelve a seleccionar un plano en cualquier momento para ajustarlo m\xc3""\xa1""s." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Deshace toda esta configuraci\xc3""\xb3""n - elimina los 3 planos y bocetos, y vuelve a mostrar la malla. Igual que Ctrl+Z justo despu\xc3""\xa9""s de ejecutar Configurar planos de calco." },
 };
-inline constexpr int kEsCount = 1192;
+inline constexpr int kEsCount = 1193;
 
 // --- Portuguese ---
 inline const TrEntry kPtCatalogue[] = {
     { "Select", "Selecionar" },
+    { "Toggle Construction", "Alternar constru\xc3""\xa7""\xc3""\xa3""o" },
     { "Units", "Unidades" },
     { "Display unit", "Unidade de exibi\xc3""\xa7""\xc3""\xa3""o" },
     { "Millimetres", "Mil\xc3""\xad""metros" },
@@ -2401,11 +2403,12 @@ inline const TrEntry kPtCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Fecha esta caixa de di\xc3""\xa1""logo. Cada plano mant\xc3""\xa9""m o que voc\xc3""\xaa"" colocou (ou n\xc3""\xa3""o) - selecione novamente um plano a qualquer momento para ajust\xc3""\xa1""-lo mais." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Desfaz toda esta configura\xc3""\xa7""\xc3""\xa3""o - remove os 3 planos e esbo\xc3""\xa7""os, e volta a mostrar a malha. O mesmo que Ctrl+Z logo ap\xc3""\xb3""s executar Configurar planos de decalque." },
 };
-inline constexpr int kPtCount = 1192;
+inline constexpr int kPtCount = 1193;
 
 // --- French ---
 inline const TrEntry kFrCatalogue[] = {
     { "Select", "S\xc3""\xa9""lectionner" },
+    { "Toggle Construction", "Basculer en construction" },
     { "Units", "Unit\xc3""\xa9""s" },
     { "Display unit", "Unit\xc3""\xa9"" d'affichage" },
     { "Millimetres", "Millim\xc3""\xa8""tres" },
@@ -3598,11 +3601,12 @@ inline const TrEntry kFrCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Ferme cette bo\xc3""\xae""te de dialogue. Chaque plan conserve ce que vous y avez plac\xc3""\xa9"" (ou non) - res\xc3""\xa9""lectionnez un plan \xc3""\xa0"" tout moment pour l'ajuster davantage." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Annule toute cette configuration - supprime les 3 plans et esquisses, et r\xc3""\xa9""affiche le maillage. Comme Ctrl+Z juste apr\xc3""\xa8""s avoir ex\xc3""\xa9""cut\xc3""\xa9"" Configurer les plans de calque." },
 };
-inline constexpr int kFrCount = 1192;
+inline constexpr int kFrCount = 1193;
 
 // --- German ---
 inline const TrEntry kDeCatalogue[] = {
     { "Select", "Ausw\xc3""\xa4""hlen" },
+    { "Toggle Construction", "Konstruktion umschalten" },
     { "Units", "Einheiten" },
     { "Display unit", "Anzeigeeinheit" },
     { "Millimetres", "Millimeter" },
@@ -4795,11 +4799,12 @@ inline const TrEntry kDeCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Schlie\xc3""\x9f""t diesen Dialog. Jede Ebene beh\xc3""\xa4""lt, was Sie platziert haben (oder nicht) - eine Ebene jederzeit erneut ausw\xc3""\xa4""hlen, um sie weiter anzupassen." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Macht diese gesamte Einrichtung r\xc3""\xbc""ckg\xc3""\xa4""ngig - entfernt alle 3 Ebenen und Skizzen und zeigt das Netz wieder an. Wie Strg+Z direkt nach dem Ausf\xc3""\xbc""hren von Trace-Ebenen einrichten." },
 };
-inline constexpr int kDeCount = 1192;
+inline constexpr int kDeCount = 1193;
 
 // --- Italian ---
 inline const TrEntry kItCatalogue[] = {
     { "Select", "Seleziona" },
+    { "Toggle Construction", "Attiva/disattiva costruzione" },
     { "Units", "Unit\xc3""\xa0""" },
     { "Display unit", "Unit\xc3""\xa0"" di visualizzazione" },
     { "Millimetres", "Millimetri" },
@@ -5992,6 +5997,6 @@ inline const TrEntry kItCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Chiude questa finestra di dialogo. Ogni piano mantiene ci\xc3""\xb2"" che hai posizionato (o meno) - riseleziona un piano in qualsiasi momento per modificarlo ulteriormente." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Annulla tutta questa configurazione - rimuove tutti e 3 i piani e gli schizzi, e mostra di nuovo la mesh. Come Ctrl+Z subito dopo aver eseguito Configura piani di tracciamento." },
 };
-inline constexpr int kItCount = 1192;
+inline constexpr int kItCount = 1193;
 
 } // namespace materializr

@@ -699,6 +699,62 @@ const std::vector<SketchPolygon>& Sketch::getPolygons() const {
     return m_polygons;
 }
 
+bool Sketch::isConstructionElement(int id) const {
+    auto in = [id](const auto& v) {
+        for (const auto& e : v) if (e.id == id) return e.isConstruction ? 1 : 0;
+        return -1;
+    };
+    for (int r : {in(m_lines), in(m_circles), in(m_arcs), in(m_splines)})
+        if (r >= 0) return r == 1;
+    return false;
+}
+
+bool Sketch::setConstruction(int id, bool on) {
+    // 1 = changed, 0 = already so, -1 = not in this list.
+    auto set = [id, on](auto& v) {
+        for (auto& e : v)
+            if (e.id == id) {
+                if (e.isConstruction == on) return 0;
+                e.isConstruction = on;
+                return 1;
+            }
+        return -1;
+    };
+    int r = set(m_lines);
+    if (r < 0) r = set(m_circles);
+    if (r < 0) r = set(m_arcs);
+    if (r < 0) r = set(m_splines);
+    return r == 1;
+}
+
+int Sketch::toggleConstruction(const std::set<int>& lines, const std::set<int>& circles,
+                               const std::set<int>& arcs, const std::set<int>& splines) {
+    int changed = 0;
+    std::set<int> flippedLines;
+    for (const std::set<int>* ids : {&lines, &circles, &arcs, &splines})
+        for (int id : *ids) {
+            const bool was = isConstructionElement(id);
+            if (!setConstruction(id, !was)) continue; // unknown id
+            ++changed;
+            if (ids == &lines) flippedLines.insert(id);
+        }
+    // A polygon is construction exactly when every one of its live lines is.
+    for (auto& pg : m_polygons) {
+        bool touched = false;
+        for (int lid : pg.lineIds) if (flippedLines.count(lid)) { touched = true; break; }
+        if (!touched) continue;
+        bool all = !pg.lineIds.empty();
+        for (int lid : pg.lineIds) {
+            bool found = false;
+            for (const auto& l : m_lines)
+                if (l.id == lid) { found = true; all = all && l.isConstruction; break; }
+            all = all && found;
+        }
+        pg.isConstruction = all;
+    }
+    return changed;
+}
+
 // Element removal
 
 void Sketch::removeElement(int id) {
@@ -1039,6 +1095,41 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
     for (const auto& pt : m_points) coord[pt.id] = pt.pos;
     int nextSynthId = m_nextId + 100000;
 
+    // Points owned only by construction geometry must not split real
+    // geometry: a construction line ending on a circle's rim would otherwise
+    // cut that circle into arcs. Standalone points (no owner) keep splitting.
+    // A polygon counts as construction when every one of its live lines is -
+    // derived, not read from its stored flag, so the two cannot disagree.
+    std::unordered_set<int> refOnly;
+    {
+        std::unordered_set<int> normalRef;
+        auto ref = [&](bool c, int id) { (c ? refOnly : normalRef).insert(id); };
+        for (const auto& l : m_lines) {
+            ref(l.isConstruction, l.startPointId);
+            ref(l.isConstruction, l.endPointId);
+        }
+        for (const auto& c : m_circles) ref(c.isConstruction, c.centerPointId);
+        for (const auto& a : m_arcs) {
+            ref(a.isConstruction, a.centerPointId);
+            ref(a.isConstruction, a.startPointId);
+            ref(a.isConstruction, a.endPointId);
+        }
+        for (const auto& sp : m_splines)
+            for (int cp : sp.controlPointIds) ref(sp.isConstruction, cp);
+        for (const auto& pg : m_polygons) {
+            bool c = !pg.lineIds.empty();
+            for (int lid : pg.lineIds) {
+                bool found = false;
+                for (const auto& l : m_lines)
+                    if (l.id == lid) { found = true; c = c && l.isConstruction; break; }
+                c = c && found;
+            }
+            ref(c, pg.centerPointId);
+            for (int v : pg.vertexPointIds) ref(c, v);
+        }
+        for (int id : normalRef) refOnly.erase(id);
+    }
+
     const float onLineTol = 1e-2f;
 
     // Register a synthetic point at each proper line-line crossing (an
@@ -1054,6 +1145,7 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
         std::vector<glm::vec2> A(nL), B(nL);
         std::vector<bool> ok(nL, false);
         for (int i = 0; i < nL; ++i) {
+            if (m_lines[i].isConstruction) continue;
             auto ia = coord.find(m_lines[i].startPointId);
             auto ib = coord.find(m_lines[i].endPointId);
             if (ia != coord.end() && ib != coord.end()) {
@@ -1090,6 +1182,7 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
     // through that point. Without this, the line stays one edge from corner to
     // corner and any element ending mid-line can never form a closed region.
     for (const auto& line : m_lines) {
+        if (line.isConstruction) continue;
         auto ai = coord.find(line.startPointId);
         auto bi = coord.find(line.endPointId);
         if (ai == coord.end() || bi == coord.end()) {
@@ -1110,6 +1203,7 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
         onseg.push_back({1.0f, line.endPointId});
         for (const auto& kv : coord) {
             if (kv.first == line.startPointId || kv.first == line.endPointId) continue;
+            if (refOnly.count(kv.first)) continue;
             glm::vec2 v = kv.second - aPos;
             float t = glm::dot(v, dir) / len2;
             if (t < 1e-3f || t > 1.0f - 1e-3f) continue;
@@ -1128,6 +1222,7 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
     const float perimeterEpsilon = 1e-3f;
     for (size_t ci = 0; ci < m_circles.size(); ++ci) {
         const auto& circle = m_circles[ci];
+        if (circle.isConstruction) continue;
         const SketchPoint* center = getPoint(circle.centerPointId);
         if (!center) continue;
 
@@ -1135,6 +1230,7 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
         std::vector<OnPerim> onPerim;
         for (const auto& pt : m_points) {
             if (pt.id == circle.centerPointId) continue;
+            if (refOnly.count(pt.id)) continue;
             float d = glm::length(pt.pos - center->pos);
             if (std::abs(d - static_cast<float>(circle.radius)) < perimeterEpsilon) {
                 float a = std::atan2(pt.pos.y - center->pos.y, pt.pos.x - center->pos.x);
@@ -1179,6 +1275,7 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
     // inside the arc's angle range becomes a virtual split, so adjacency can
     // route through it.
     for (const auto& arc : m_arcs) {
+        if (arc.isConstruction) continue;
         const SketchPoint* center = getPoint(arc.centerPointId);
         const SketchPoint* s = getPoint(arc.startPointId);
         const SketchPoint* e = getPoint(arc.endPointId);
@@ -1197,6 +1294,7 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
         for (const auto& pt : m_points) {
             if (pt.id == arc.startPointId || pt.id == arc.endPointId ||
                 pt.id == arc.centerPointId) continue;
+            if (refOnly.count(pt.id)) continue;
             float d = glm::length(pt.pos - center->pos);
             if (std::abs(d - static_cast<float>(arc.radius)) > perimeterEpsilon) continue;
             float a = std::atan2(pt.pos.y - center->pos.y, pt.pos.x - center->pos.x);
@@ -1238,7 +1336,7 @@ std::vector<TopoDS_Wire> Sketch::buildWires() const {
         std::vector<SplineSplit> splits;
         if (ns >= 3) {
             for (const auto& kv : coord) {
-                if (ownCtrl.count(kv.first)) continue;
+                if (ownCtrl.count(kv.first) || refOnly.count(kv.first)) continue;
                 int bestSeg = -1; float bestT = 0.0f, bestD = onLineTol;
                 for (int i = 0; i + 1 < ns; ++i) {
                     glm::vec2 a = samp[i], ab = samp[i + 1] - a;
@@ -1725,10 +1823,12 @@ uint64_t Sketch::geometryHash() const {
     for (const auto& a : m_arcs) {
         mixI(a.id); mixI(a.centerPointId); mixI(a.startPointId);
         mixI(a.endPointId); mixD(a.radius);
+        mixI(a.isConstruction ? 1 : 0);
     }
     for (const auto& s : m_splines) {
         mixI(s.id);
         for (int id : s.controlPointIds) mixI(id);
+        mixI(s.isConstruction ? 1 : 0);
     }
     for (const auto& g : m_polygons) {
         mixI(g.id); mixI(g.centerPointId); mixD(g.radius); mixI(g.sides);
@@ -1997,6 +2097,7 @@ std::vector<Sketch::Region> Sketch::buildRegionsUncached() const {
             return insideAny(mid + nrm * divEps) && insideAny(mid - nrm * divEps);
         };
         for (const auto& line : m_lines) {
+            if (line.isConstruction) continue;
             const SketchPoint* a = getPoint(line.startPointId);
             const SketchPoint* b = getPoint(line.endPointId);
             if (!a || !b) continue;
@@ -2011,6 +2112,7 @@ std::vector<Sketch::Region> Sketch::buildRegionsUncached() const {
         }
         // Arcs as dividing tools - same three-point construction as emitOcctEdge.
         for (const auto& arc : m_arcs) {
+            if (arc.isConstruction) continue;
             const SketchPoint* c = getPoint(arc.centerPointId);
             const SketchPoint* s = getPoint(arc.startPointId);
             const SketchPoint* e = getPoint(arc.endPointId);

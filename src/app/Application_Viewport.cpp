@@ -7140,13 +7140,17 @@ void Application::renderViewport() {
         int nLns = static_cast<int>(m_sketchTool->getSelectedLines().size());
         int nCir = static_cast<int>(m_sketchTool->getSelectedCircles().size());
         int nArc = static_cast<int>(m_sketchTool->getSelectedArcs().size());
-        int nCur = nCir + nArc; // any curve selection
+        int nSpl = static_cast<int>(m_sketchTool->getSelectedSplines().size());
+        int nCur = nCir + nArc; // any curve selection (constraint arity)
         ImGui::TextColored(materializr::accentText(),
                            materializr::tr("Selection: %d point%s, %d line%s, %d curve%s"),
                            nPts, nPts == 1 ? "" : "s",
                            nLns, nLns == 1 ? "" : "s",
-                           nCur, nCur == 1 ? "" : "s");
+                           nCur + nSpl, nCur + nSpl == 1 ? "" : "s");
         ImGui::Separator();
+        if (nLns + nCur + nSpl > 0 &&
+            ImGui::MenuItem(materializr::tr("Toggle Construction"), "X"))
+            toggleSketchConstruction();
         if (ImGui::BeginMenu(materializr::tr("Add Constraint"))) {
             if (nLns >= 1) {
                 if (ImGui::MenuItem(materializr::tr("Horizontal")))

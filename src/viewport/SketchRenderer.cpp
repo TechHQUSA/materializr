@@ -5,6 +5,7 @@
 #include "modeling/SketchTool.h"
 #include "modeling/SketchSolver.h"
 #include "modeling/SketchConstraints.h"
+#include "SketchDash.h"
 
 #include <glm/gtc/type_ptr.hpp>
 #include <gp_Ax3.hxx>
@@ -136,18 +137,21 @@ std::uint64_t SketchRenderer::contentSignature(const Sketch* sketch) const {
     }
     for (const auto& l : sketch->getLines()) {
         mixI(l.id); mixI(l.startPointId); mixI(l.endPointId);
-        mixI(l.fromText ? 1 : 0);
+        mixI(l.fromText ? 1 : 0); mixI(l.isConstruction ? 1 : 0);
     }
     for (const auto& c : sketch->getCircles()) {
         mixI(c.id); mixI(c.centerPointId); mixD(c.radius);
+        mixI(c.isConstruction ? 1 : 0);
     }
     for (const auto& a : sketch->getArcs()) {
         mixI(a.id); mixI(a.centerPointId); mixI(a.startPointId);
         mixI(a.endPointId); mixD(a.radius);
+        mixI(a.isConstruction ? 1 : 0);
     }
     for (const auto& s : sketch->getSplines()) {
         mixI(s.id);
         for (int cp : s.controlPointIds) mixI(cp);
+        mixI(s.isConstruction ? 1 : 0);
     }
     for (const auto& pg : sketch->getPolygons()) {
         mixI(pg.id); mixI(pg.centerPointId);
@@ -472,54 +476,82 @@ glm::vec3 SketchRenderer::toWorld(const Sketch* sketch, glm::vec2 pt2d) const {
     );
 }
 
+float SketchRenderer::constructionDash(const Sketch* sketch) const {
+    glm::vec3 lo, hi;
+    if (!sketch->getWorldBounds(lo, hi)) return 1.0f;
+    return std::max(0.05f, glm::length(hi - lo) / 120.0f);
+}
+
+void SketchRenderer::appendElement(const Sketch* sketch, const std::vector<glm::vec2>& poly,
+                                   bool isConstruction, float globalDash,
+                                   std::vector<float>& normal,
+                                   std::vector<float>& construction) const {
+    auto push = [&](std::vector<float>& v, glm::vec2 p) {
+        glm::vec3 w = toWorld(sketch, p);
+        v.push_back(w.x); v.push_back(w.y); v.push_back(w.z);
+    };
+    if (!isConstruction) {
+        for (size_t i = 0; i + 1 < poly.size(); ++i) {
+            push(normal, poly[i]);
+            push(normal, poly[i + 1]);
+        }
+        return;
+    }
+    float len = 0.0f;
+    for (size_t i = 0; i + 1 < poly.size(); ++i) len += glm::length(poly[i + 1] - poly[i]);
+    std::vector<glm::vec2> segs;
+    appendDashed(poly, dashFor(globalDash, len), segs);
+    for (const auto& p : segs) push(construction, p);
+}
+
+void SketchRenderer::drawGeometryPasses(const std::vector<float>& normal,
+                                        const std::vector<float>& construction,
+                                        const glm::mat4& vp) {
+    // Deep cobalt - saturated enough to pop against the light-blue sketch face
+    // tint, while keeping the "blue = sketch" convention.
+    uploadAndDraw(normal, GL_LINES, glm::vec3(0.10f, 0.35f, 0.95f), vp, m_lineWidth);
+    // Construction: orange and dashed (Fusion's convention), a touch thinner.
+    uploadAndDraw(construction, GL_LINES, glm::vec3(1.0f, 0.55f, 0.1f), vp,
+                  m_lineWidth * 0.8f);
+}
+
 void SketchRenderer::drawLines(const Sketch* sketch, const glm::mat4& vp) {
-    std::vector<float> verts;
+    const float dash = constructionDash(sketch);
+    std::vector<float> verts, cverts;
     for (const auto& line : sketch->getLines()) {
         const SketchPoint* p1 = lutPoint(sketch, line.startPointId);
         const SketchPoint* p2 = lutPoint(sketch, line.endPointId);
         if (!p1 || !p2) continue;
-
-        glm::vec3 w1 = toWorld(sketch, p1->pos);
-        glm::vec3 w2 = toWorld(sketch, p2->pos);
-        verts.push_back(w1.x); verts.push_back(w1.y); verts.push_back(w1.z);
-        verts.push_back(w2.x); verts.push_back(w2.y); verts.push_back(w2.z);
+        appendElement(sketch, {p1->pos, p2->pos}, line.isConstruction, dash, verts, cverts);
     }
-
-    // Deep cobalt - saturated enough to pop against the light-blue sketch face
-    // tint, while keeping the "blue = sketch" convention.
-    glm::vec3 color = glm::vec3(0.10f, 0.35f, 0.95f);
-    uploadAndDraw(verts, GL_LINES, color, vp, m_lineWidth);
+    drawGeometryPasses(verts, cverts, vp);
 }
 
 void SketchRenderer::drawCircles(const Sketch* sketch, const glm::mat4& vp) {
     const int segments = 64;
-    std::vector<float> verts;
+    const float dash = constructionDash(sketch);
+    std::vector<float> verts, cverts;
+    std::vector<glm::vec2> poly;
 
     for (const auto& circle : sketch->getCircles()) {
         const SketchPoint* center = lutPoint(sketch, circle.centerPointId);
         if (!center) continue;
-
-        for (int i = 0; i < segments; i++) {
-            float a1 = 2.0f * M_PI * i / segments;
-            float a2 = 2.0f * M_PI * (i + 1) / segments;
-            float r = static_cast<float>(circle.radius);
-
-            glm::vec2 s1(center->pos.x + r * std::cos(a1), center->pos.y + r * std::sin(a1));
-            glm::vec2 s2(center->pos.x + r * std::cos(a2), center->pos.y + r * std::sin(a2));
-            glm::vec3 w1 = toWorld(sketch, s1);
-            glm::vec3 w2 = toWorld(sketch, s2);
-            verts.push_back(w1.x); verts.push_back(w1.y); verts.push_back(w1.z);
-            verts.push_back(w2.x); verts.push_back(w2.y); verts.push_back(w2.z);
+        const float r = static_cast<float>(circle.radius);
+        poly.clear();
+        for (int i = 0; i <= segments; i++) {
+            float a = 2.0f * M_PI * i / segments;
+            poly.emplace_back(center->pos.x + r * std::cos(a), center->pos.y + r * std::sin(a));
         }
+        appendElement(sketch, poly, circle.isConstruction, dash, verts, cverts);
     }
-
-    glm::vec3 color = glm::vec3(0.10f, 0.35f, 0.95f); // deep cobalt
-    uploadAndDraw(verts, GL_LINES, color, vp, m_lineWidth);
+    drawGeometryPasses(verts, cverts, vp);
 }
 
 void SketchRenderer::drawArcs(const Sketch* sketch, const glm::mat4& vp) {
     const int segments = 32;
-    std::vector<float> verts;
+    const float dash = constructionDash(sketch);
+    std::vector<float> verts, cverts;
+    std::vector<glm::vec2> poly;
 
     for (const auto& arc : sketch->getArcs()) {
         const SketchPoint* center = lutPoint(sketch, arc.centerPointId);
@@ -532,44 +564,29 @@ void SketchRenderer::drawArcs(const Sketch* sketch, const glm::mat4& vp) {
 
         if (endAngle < startAngle) endAngle += 2.0f * M_PI;
 
-        for (int i = 0; i < segments; i++) {
-            float t1 = static_cast<float>(i) / segments;
-            float t2 = static_cast<float>(i + 1) / segments;
-            float a1 = startAngle + t1 * (endAngle - startAngle);
-            float a2 = startAngle + t2 * (endAngle - startAngle);
-
-            float r = static_cast<float>(arc.radius);
-            glm::vec2 s1(center->pos.x + r * std::cos(a1), center->pos.y + r * std::sin(a1));
-            glm::vec2 s2(center->pos.x + r * std::cos(a2), center->pos.y + r * std::sin(a2));
-            glm::vec3 w1 = toWorld(sketch, s1);
-            glm::vec3 w2 = toWorld(sketch, s2);
-            verts.push_back(w1.x); verts.push_back(w1.y); verts.push_back(w1.z);
-            verts.push_back(w2.x); verts.push_back(w2.y); verts.push_back(w2.z);
+        const float r = static_cast<float>(arc.radius);
+        poly.clear();
+        for (int i = 0; i <= segments; i++) {
+            float a = startAngle + (static_cast<float>(i) / segments) * (endAngle - startAngle);
+            poly.emplace_back(center->pos.x + r * std::cos(a), center->pos.y + r * std::sin(a));
         }
+        appendElement(sketch, poly, arc.isConstruction, dash, verts, cverts);
     }
-
-    glm::vec3 color = glm::vec3(0.10f, 0.35f, 0.95f); // deep cobalt
-    uploadAndDraw(verts, GL_LINES, color, vp, m_lineWidth);
+    drawGeometryPasses(verts, cverts, vp);
 }
 
 void SketchRenderer::drawSplines(const Sketch* sketch, const glm::mat4& vp) {
-    std::vector<float> verts;
+    const float dash = constructionDash(sketch);
+    std::vector<float> verts, cverts;
 
     for (const auto& spline : sketch->getSplines()) {
         // Draw the SAME smooth interpolated curve the profile builder
         // emits - what you see is what extrudes. (This used to draw the
         // raw control polyline, back when splines were display-only.)
-        std::vector<glm::vec2> pts = sketch->sampleSpline2D(spline, 12);
-        for (size_t i = 0; i + 1 < pts.size(); ++i) {
-            glm::vec3 w1 = toWorld(sketch, pts[i]);
-            glm::vec3 w2 = toWorld(sketch, pts[i + 1]);
-            verts.push_back(w1.x); verts.push_back(w1.y); verts.push_back(w1.z);
-            verts.push_back(w2.x); verts.push_back(w2.y); verts.push_back(w2.z);
-        }
+        appendElement(sketch, sketch->sampleSpline2D(spline, 12), spline.isConstruction,
+                      dash, verts, cverts);
     }
-
-    glm::vec3 color = glm::vec3(0.10f, 0.35f, 0.95f); // deep cobalt - match all sketch geometry
-    uploadAndDraw(verts, GL_LINES, color, vp, m_lineWidth);
+    drawGeometryPasses(verts, cverts, vp);
 }
 
 void SketchRenderer::drawPolygons(const Sketch* sketch, const glm::mat4& vp) {
