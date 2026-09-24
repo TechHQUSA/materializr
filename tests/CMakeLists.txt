@@ -639,6 +639,12 @@ add_executable(test_sketch_regions test_sketch_regions.cpp)
 target_link_libraries(test_sketch_regions PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_sketch_regions COMMAND test_sketch_regions)
 
+# test_lathe - sketch revolve: shared kernel call, axis resolver (world /
+# construction / sketch line, flip), default centre line, reload + undo
+add_executable(test_lathe test_lathe.cpp)
+target_link_libraries(test_lathe PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_lathe COMMAND test_lathe)
+
 # probe_shell - diagnostic: reproduce Shell crash/failure headless (not ctest)
 add_executable(probe_shell probe_shell.cpp)
 target_link_libraries(probe_shell PRIVATE materializr_core)

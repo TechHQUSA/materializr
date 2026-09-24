@@ -922,6 +922,19 @@ inline const TrEntry kEsCatalogue[] = {
     { "Axis A (red)", "Eje A (rojo)" },
     { "Axis B (green)", "Eje B (verde)" },
     { "Boolean modes need a target body in the selection.", "Los modos booleanos necesitan un cuerpo objetivo en la selecci\xc3""\xb3""n." },
+    { "construction", "construcci\xc3""\xb3""n" },
+    { "Sketch lines", "L\xc3""\xad""neas del boceto" },
+    { "A line through the profile splits it; make the line construction to revolve the whole profile.", "Una l\xc3""\xad""nea que atraviesa el perfil lo divide; convi\xc3""\xa9""rtela en construcci\xc3""\xb3""n para revolucionar todo el perfil." },
+    { "Flip direction", "Invertir direcci\xc3""\xb3""n" },
+    { "Preview shows the swept shape.", "La vista previa muestra la forma barrida." },
+    { "Select a sketch profile and re-open.", "Selecciona un perfil de boceto y vuelve a abrir." },
+    { "The sketch has no closed profile to revolve.", "El boceto no tiene un perfil cerrado para revolucionar." },
+    { "Angle must be between 0 and 360\xc2""\xb0"".", "El \xc3""\xa1""ngulo debe estar entre 0 y 360\xc2""\xb0""." },
+    { "The chosen axis no longer exists.", "El eje elegido ya no existe." },
+    { "The chosen sketch line is gone or has no length.", "La l\xc3""\xad""nea de boceto elegida ya no existe o no tiene longitud." },
+    { "Updating preview...", "Actualizando vista previa..." },
+    { "Can't build this sweep: the axis may cross the profile or lie across the sketch plane.", "No se puede crear este barrido: el eje puede cruzar el perfil o atravesar el plano del boceto." },
+    { "Lathe could not be built with this axis and profile.", "No se pudo crear el torneado con este eje y perfil." },
     { "Built with OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl.", "Creado con OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl." },
     { "Can't delete: a later operation depends on it.", "No se puede eliminar: una operaci\xc3""\xb3""n posterior depende de \xc3""\xa9""l." },
     { "Can't remove: the neighbouring faces can't be extended to close the gap. Try a different face - a single fillet / round usually works.", "No se puede quitar: las caras vecinas no se pueden extender para cerrar el hueco. Prueba con otra cara - un solo redondeo suele funcionar." },
@@ -1204,7 +1217,7 @@ inline const TrEntry kEsCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Cierra este di\xc3""\xa1""logo. Cada plano conserva lo que hayas colocado (o no) - vuelve a seleccionar un plano en cualquier momento para ajustarlo m\xc3""\xa1""s." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Deshace toda esta configuraci\xc3""\xb3""n - elimina los 3 planos y bocetos, y vuelve a mostrar la malla. Igual que Ctrl+Z justo despu\xc3""\xa9""s de ejecutar Configurar planos de calco." },
 };
-inline constexpr int kEsCount = 1192;
+inline constexpr int kEsCount = 1205;
 
 // --- Portuguese ---
 inline const TrEntry kPtCatalogue[] = {
@@ -2119,6 +2132,19 @@ inline const TrEntry kPtCatalogue[] = {
     { "Axis A (red)", "Eixo A (vermelho)" },
     { "Axis B (green)", "Eixo B (verde)" },
     { "Boolean modes need a target body in the selection.", "Os modos booleanos precisam de um corpo alvo na sele\xc3""\xa7""\xc3""\xa3""o." },
+    { "construction", "constru\xc3""\xa7""\xc3""\xa3""o" },
+    { "Sketch lines", "Linhas do esbo\xc3""\xa7""o" },
+    { "A line through the profile splits it; make the line construction to revolve the whole profile.", "Uma linha que atravessa o perfil o divide; transforme-a em constru\xc3""\xa7""\xc3""\xa3""o para revolucionar o perfil inteiro." },
+    { "Flip direction", "Inverter dire\xc3""\xa7""\xc3""\xa3""o" },
+    { "Preview shows the swept shape.", "A pr\xc3""\xa9""-visualiza\xc3""\xa7""\xc3""\xa3""o mostra a forma varrida." },
+    { "Select a sketch profile and re-open.", "Selecione um perfil de esbo\xc3""\xa7""o e abra novamente." },
+    { "The sketch has no closed profile to revolve.", "O esbo\xc3""\xa7""o n\xc3""\xa3""o tem um perfil fechado para revolucionar." },
+    { "Angle must be between 0 and 360\xc2""\xb0"".", "O \xc3""\xa2""ngulo deve estar entre 0 e 360\xc2""\xb0""." },
+    { "The chosen axis no longer exists.", "O eixo escolhido n\xc3""\xa3""o existe mais." },
+    { "The chosen sketch line is gone or has no length.", "A linha de esbo\xc3""\xa7""o escolhida n\xc3""\xa3""o existe mais ou n\xc3""\xa3""o tem comprimento." },
+    { "Updating preview...", "Atualizando a pr\xc3""\xa9""-visualiza\xc3""\xa7""\xc3""\xa3""o..." },
+    { "Can't build this sweep: the axis may cross the profile or lie across the sketch plane.", "N\xc3""\xa3""o \xc3""\xa9"" poss\xc3""\xad""vel criar esta varredura: o eixo pode cruzar o perfil ou atravessar o plano do esbo\xc3""\xa7""o." },
+    { "Lathe could not be built with this axis and profile.", "N\xc3""\xa3""o foi poss\xc3""\xad""vel criar o torneamento com este eixo e perfil." },
     { "Built with OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl.", "Desenvolvido com OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl." },
     { "Can't delete: a later operation depends on it.", "N\xc3""\xa3""o \xc3""\xa9"" poss\xc3""\xad""vel excluir: uma opera\xc3""\xa7""\xc3""\xa3""o posterior depende dele." },
     { "Can't remove: the neighbouring faces can't be extended to close the gap. Try a different face - a single fillet / round usually works.", "N\xc3""\xa3""o \xc3""\xa9"" poss\xc3""\xad""vel remover: as faces vizinhas n\xc3""\xa3""o podem ser estendidas para fechar o v\xc3""\xa3""o. Tente outra face - um \xc3""\xba""nico arredondamento geralmente funciona." },
@@ -2401,7 +2427,7 @@ inline const TrEntry kPtCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Fecha esta caixa de di\xc3""\xa1""logo. Cada plano mant\xc3""\xa9""m o que voc\xc3""\xaa"" colocou (ou n\xc3""\xa3""o) - selecione novamente um plano a qualquer momento para ajust\xc3""\xa1""-lo mais." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Desfaz toda esta configura\xc3""\xa7""\xc3""\xa3""o - remove os 3 planos e esbo\xc3""\xa7""os, e volta a mostrar a malha. O mesmo que Ctrl+Z logo ap\xc3""\xb3""s executar Configurar planos de decalque." },
 };
-inline constexpr int kPtCount = 1192;
+inline constexpr int kPtCount = 1205;
 
 // --- French ---
 inline const TrEntry kFrCatalogue[] = {
@@ -3316,6 +3342,19 @@ inline const TrEntry kFrCatalogue[] = {
     { "Axis A (red)", "Axe A (rouge)" },
     { "Axis B (green)", "Axe B (vert)" },
     { "Boolean modes need a target body in the selection.", "Les modes bool\xc3""\xa9""ens n\xc3""\xa9""cessitent un corps cible dans la s\xc3""\xa9""lection." },
+    { "construction", "construction" },
+    { "Sketch lines", "Lignes de l'esquisse" },
+    { "A line through the profile splits it; make the line construction to revolve the whole profile.", "Une ligne qui traverse le profil le coupe ; passez-la en construction pour r\xc3""\xa9""volutionner tout le profil." },
+    { "Flip direction", "Inverser la direction" },
+    { "Preview shows the swept shape.", "L'aper\xc3""\xa7""u montre la forme balay\xc3""\xa9""e." },
+    { "Select a sketch profile and re-open.", "S\xc3""\xa9""lectionnez un profil d'esquisse et rouvrez." },
+    { "The sketch has no closed profile to revolve.", "L'esquisse n'a pas de profil ferm\xc3""\xa9"" \xc3""\xa0"" r\xc3""\xa9""volutionner." },
+    { "Angle must be between 0 and 360\xc2""\xb0"".", "L'angle doit \xc3""\xaa""tre compris entre 0 et 360\xc2""\xb0""." },
+    { "The chosen axis no longer exists.", "L'axe choisi n'existe plus." },
+    { "The chosen sketch line is gone or has no length.", "La ligne d'esquisse choisie n'existe plus ou n'a pas de longueur." },
+    { "Updating preview...", "Mise \xc3""\xa0"" jour de l'aper\xc3""\xa7""u..." },
+    { "Can't build this sweep: the axis may cross the profile or lie across the sketch plane.", "Impossible de cr\xc3""\xa9""er ce balayage : l'axe traverse peut-\xc3""\xaa""tre le profil ou le plan de l'esquisse." },
+    { "Lathe could not be built with this axis and profile.", "Impossible de cr\xc3""\xa9""er la r\xc3""\xa9""volution avec cet axe et ce profil." },
     { "Built with OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl.", "D\xc3""\xa9""velopp\xc3""\xa9"" avec OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl." },
     { "Can't delete: a later operation depends on it.", "Impossible de supprimer : une op\xc3""\xa9""ration ult\xc3""\xa9""rieure en d\xc3""\xa9""pend." },
     { "Can't remove: the neighbouring faces can't be extended to close the gap. Try a different face - a single fillet / round usually works.", "Impossible de supprimer : les faces voisines ne peuvent pas \xc3""\xaa""tre \xc3""\xa9""tendues pour fermer l'espace. Essayer une autre face - un simple cong\xc3""\xa9"" fonctionne g\xc3""\xa9""n\xc3""\xa9""ralement." },
@@ -3598,7 +3637,7 @@ inline const TrEntry kFrCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Ferme cette bo\xc3""\xae""te de dialogue. Chaque plan conserve ce que vous y avez plac\xc3""\xa9"" (ou non) - res\xc3""\xa9""lectionnez un plan \xc3""\xa0"" tout moment pour l'ajuster davantage." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Annule toute cette configuration - supprime les 3 plans et esquisses, et r\xc3""\xa9""affiche le maillage. Comme Ctrl+Z juste apr\xc3""\xa8""s avoir ex\xc3""\xa9""cut\xc3""\xa9"" Configurer les plans de calque." },
 };
-inline constexpr int kFrCount = 1192;
+inline constexpr int kFrCount = 1205;
 
 // --- German ---
 inline const TrEntry kDeCatalogue[] = {
@@ -4513,6 +4552,19 @@ inline const TrEntry kDeCatalogue[] = {
     { "Axis A (red)", "Achse A (rot)" },
     { "Axis B (green)", "Achse B (gr\xc3""\xbc""n)" },
     { "Boolean modes need a target body in the selection.", "Boolesche Modi ben\xc3""\xb6""tigen einen Zielk\xc3""\xb6""rper in der Auswahl." },
+    { "construction", "Konstruktion" },
+    { "Sketch lines", "Skizzenlinien" },
+    { "A line through the profile splits it; make the line construction to revolve the whole profile.", "Eine Linie durch das Profil teilt es; machen Sie sie zur Konstruktionslinie, um das ganze Profil zu drehen." },
+    { "Flip direction", "Richtung umkehren" },
+    { "Preview shows the swept shape.", "Die Vorschau zeigt die gedrehte Form." },
+    { "Select a sketch profile and re-open.", "W\xc3""\xa4""hlen Sie ein Skizzenprofil und \xc3""\xb6""ffnen Sie erneut." },
+    { "The sketch has no closed profile to revolve.", "Die Skizze hat kein geschlossenes Profil zum Drehen." },
+    { "Angle must be between 0 and 360\xc2""\xb0"".", "Der Winkel muss zwischen 0 und 360\xc2""\xb0"" liegen." },
+    { "The chosen axis no longer exists.", "Die gew\xc3""\xa4""hlte Achse existiert nicht mehr." },
+    { "The chosen sketch line is gone or has no length.", "Die gew\xc3""\xa4""hlte Skizzenlinie fehlt oder hat keine L\xc3""\xa4""nge." },
+    { "Updating preview...", "Vorschau wird aktualisiert..." },
+    { "Can't build this sweep: the axis may cross the profile or lie across the sketch plane.", "Diese Drehung ist nicht m\xc3""\xb6""glich: Die Achse kreuzt evtl. das Profil oder liegt quer zur Skizzenebene." },
+    { "Lathe could not be built with this axis and profile.", "Die Drehung konnte mit dieser Achse und diesem Profil nicht erstellt werden." },
     { "Built with OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl.", "Entwickelt mit OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl." },
     { "Can't delete: a later operation depends on it.", "L\xc3""\xb6""schen nicht m\xc3""\xb6""glich: Ein sp\xc3""\xa4""terer Schritt h\xc3""\xa4""ngt davon ab." },
     { "Can't remove: the neighbouring faces can't be extended to close the gap. Try a different face - a single fillet / round usually works.", "Entfernen nicht m\xc3""\xb6""glich: Die benachbarten Fl\xc3""\xa4""chen k\xc3""\xb6""nnen nicht erweitert werden, um die L\xc3""\xbc""cke zu schlie\xc3""\x9f""en. Andere Fl\xc3""\xa4""che versuchen - eine einzelne Verrundung funktioniert meist." },
@@ -4795,7 +4847,7 @@ inline const TrEntry kDeCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Schlie\xc3""\x9f""t diesen Dialog. Jede Ebene beh\xc3""\xa4""lt, was Sie platziert haben (oder nicht) - eine Ebene jederzeit erneut ausw\xc3""\xa4""hlen, um sie weiter anzupassen." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Macht diese gesamte Einrichtung r\xc3""\xbc""ckg\xc3""\xa4""ngig - entfernt alle 3 Ebenen und Skizzen und zeigt das Netz wieder an. Wie Strg+Z direkt nach dem Ausf\xc3""\xbc""hren von Trace-Ebenen einrichten." },
 };
-inline constexpr int kDeCount = 1192;
+inline constexpr int kDeCount = 1205;
 
 // --- Italian ---
 inline const TrEntry kItCatalogue[] = {
@@ -5710,6 +5762,19 @@ inline const TrEntry kItCatalogue[] = {
     { "Axis A (red)", "Asse A (rosso)" },
     { "Axis B (green)", "Asse B (verde)" },
     { "Boolean modes need a target body in the selection.", "Le modalit\xc3""\xa0"" booleane richiedono un corpo di destinazione nella selezione." },
+    { "construction", "costruzione" },
+    { "Sketch lines", "Linee dello schizzo" },
+    { "A line through the profile splits it; make the line construction to revolve the whole profile.", "Una linea che attraversa il profilo lo divide; rendila di costruzione per rivoluzionare tutto il profilo." },
+    { "Flip direction", "Inverti direzione" },
+    { "Preview shows the swept shape.", "L'anteprima mostra la forma generata." },
+    { "Select a sketch profile and re-open.", "Seleziona un profilo di schizzo e riapri." },
+    { "The sketch has no closed profile to revolve.", "Lo schizzo non ha un profilo chiuso da rivoluzionare." },
+    { "Angle must be between 0 and 360\xc2""\xb0"".", "L'angolo deve essere compreso tra 0 e 360\xc2""\xb0""." },
+    { "The chosen axis no longer exists.", "L'asse scelto non esiste pi\xc3""\xb9""." },
+    { "The chosen sketch line is gone or has no length.", "La linea di schizzo scelta non esiste pi\xc3""\xb9"" o non ha lunghezza." },
+    { "Updating preview...", "Aggiornamento anteprima..." },
+    { "Can't build this sweep: the axis may cross the profile or lie across the sketch plane.", "Impossibile creare questa rivoluzione: l'asse potrebbe attraversare il profilo o il piano dello schizzo." },
+    { "Lathe could not be built with this axis and profile.", "Impossibile creare la rivoluzione con questo asse e questo profilo." },
     { "Built with OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl.", "Realizzato con OpenCASCADE, Dear ImGui, SDL2, GLM, libcurl." },
     { "Can't delete: a later operation depends on it.", "Impossibile eliminare: un'operazione successiva dipende da esso." },
     { "Can't remove: the neighbouring faces can't be extended to close the gap. Try a different face - a single fillet / round usually works.", "Impossibile rimuovere: le facce adiacenti non possono essere estese per chiudere il vuoto. Prova un'altra faccia - un singolo raccordo di solito funziona." },
@@ -5992,6 +6057,6 @@ inline const TrEntry kItCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Chiude questa finestra di dialogo. Ogni piano mantiene ci\xc3""\xb2"" che hai posizionato (o meno) - riseleziona un piano in qualsiasi momento per modificarlo ulteriormente." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Annulla tutta questa configurazione - rimuove tutti e 3 i piani e gli schizzi, e mostra di nuovo la mesh. Come Ctrl+Z subito dopo aver eseguito Configura piani di tracciamento." },
 };
-inline constexpr int kItCount = 1192;
+inline constexpr int kItCount = 1205;
 
 } // namespace materializr

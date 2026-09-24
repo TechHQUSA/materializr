@@ -1344,7 +1344,7 @@ void Application::cancelActiveIops() {
 
 bool Application::anyInteractivePreviewActive() const {
     return anyIopActive() || m_extrudeCtl.active() || m_ppCtl.active() ||
-           m_patternActive || m_threadActive;
+           m_patternActive || m_threadActive || m_revolveActive;
 }
 
 void Application::cancelAllInteractivePreviews() {
@@ -1361,6 +1361,9 @@ void Application::cancelAllInteractivePreviews() {
     // not the original). (Steve: "switching tools, the action that was
     // never committed gets a weird half-cancel I can't undo".)
     if (m_edgeCtl.active()) cancelInteractiveEdgeOp();
+    // Lathe / Rotate Body popup: its ghost or live matrices would otherwise
+    // outlive a save, load or tool switch.
+    if (m_revolveActive) cancelRevolve();
 }
 
 // im-touch corner-hosted action commit UI - see Application.h. The EdgeOp
@@ -1383,6 +1386,7 @@ void Application::confirmActiveAction() {
         return;
     }
     if (m_edgeCtl.active())    { commitInteractiveEdgeOp(); return; }
+    if (m_revolveActive)       { commitRevolve(); return; }
     auto ctx = iopContext();
     for (auto* c : m_iops)
         if (c->active()) { c->commit(ctx); return; }
@@ -1394,6 +1398,7 @@ void Application::cancelActiveAction() {
     if (m_patternActive)   { cancelPattern(); return; }
     if (m_threadActive)    { cancelThread(); return; }
     if (m_edgeCtl.active())    { cancelInteractiveEdgeOp(); return; }
+    if (m_revolveActive)       { cancelRevolve(); return; }
     auto ctx = iopContext();
     for (auto* c : m_iops)
         if (c->active()) { c->cancel(ctx); return; }
@@ -2998,7 +3003,7 @@ void Application::handleShortcuts() {
         // frame, and Confirm-then-Ctrl+Z is exactly the sequence a user
         // hammering undo produces.
         if (!m_edgeCtl.active() && !m_extrudeCtl.active() && !m_ppCtl.active() &&
-            m_deferredHeavy.empty()) {
+            !m_revolveActive && m_deferredHeavy.empty()) {
             auto trackBodies = trackBodyChanges(); // re-tessellate only what changes
             // Mid-placement Ctrl+Z cancels the IN-PROGRESS shape first (the
             // editor convention - and Steve's muscle memory); the next
@@ -3043,7 +3048,7 @@ void Application::handleShortcuts() {
         // frame, and Confirm-then-Ctrl+Z is exactly the sequence a user
         // hammering undo produces.
         if (!m_edgeCtl.active() && !m_extrudeCtl.active() && !m_ppCtl.active() &&
-            m_deferredHeavy.empty()) {
+            !m_revolveActive && m_deferredHeavy.empty()) {
             if (m_history->canRedo()) {
                 auto trackBodies = trackBodyChanges(); // re-tessellate only what changes
                 m_history->redo(*m_document);
@@ -8161,6 +8166,10 @@ void Application::run() {
                 // silently produced a button that did nothing.
                 const InteractiveOp pending =
                     m_pluginContext->takeRequestedInteractiveOp();
+                // Any other tool closes an open Lathe / Rotate Body first.
+                if (m_revolveActive && pending != InteractiveOp::None &&
+                    pending != InteractiveOp::Revolve)
+                    cancelRevolve();
                 switch (pending) {
                     case InteractiveOp::None: break;
                     case InteractiveOp::LinearPattern:  beginPattern(PatternKind::Linear); break;

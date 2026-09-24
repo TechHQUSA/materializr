@@ -43,6 +43,7 @@
 #include "app/CylindricalPick.h"
 #include <array>
 #include "modeling/ExtrudeOp.h" // for ExtrudeMode
+#include "modeling/RevolveOp.h" // for LatheAxisChoice (m_latheAxis)
 #include "modeling/SketchConstraints.h" // for ConstraintType (applySketchConstraint)
 #include "modeling/Unfold.h" // for FlatPattern (m_unfoldPattern)
 #include "modeling/TopoName.h" // for topo::Ref (m_threadFaceRef)
@@ -2081,6 +2082,16 @@ private:
     // accumulate). Apply restores the snapshot before pushing the real
     // TransformOp so the history step computes its own previousShape
     // correctly. Cancel restores and aborts.
+    // Lathe (sweep-sketch) state. Its own axis choice - Rotate Body and the
+    // viewport arc keep m_revolveAxisId / m_revolveWorldAxisIdx - plus the
+    // profile resolved once at open and a live ghost of the sweep tool in
+    // its own renderer slot (see updateLathePreview).
+    LatheAxisChoice m_latheAxis;
+    TopoDS_Shape m_latheProfile;
+    std::string  m_latheSig;             // inputs of the ghost on screen
+    bool         m_lathePreviewOk = false;
+    bool         m_lathePreviewSlow = false; // a rebuild took > 50 ms: release-only
+    std::chrono::steady_clock::time_point m_latheLastRebuild{};
     bool         m_revolveLiveActive = false;
     int          m_revolveOrigBodyId = -1;
     TopoDS_Shape m_revolveOrigShape;
@@ -2112,6 +2123,15 @@ private:
     void revolveLiveBegin();
     void revolveLiveApply(float angle);
     void revolveLiveRestore();
+    // Closes the popup from anywhere: restores a Rotate Body preview, drops
+    // the Lathe ghost and cache. Wired into cancelAllInteractivePreviews().
+    void cancelRevolve();
+    void commitRevolve();                 // the popup's Apply (touch corner too)
+    bool latheCanApply(std::string* why) const;
+    void updateLathePreview(bool angleEditing);
+    // Every OTHER interactive tool's live state; the Lathe popup closes the
+    // frame one of them opens. Add any new interactive state here.
+    bool otherToolActive() const;
 
     // Interactive "Rotate Plane About Axis" popup. Triggered from the Items
     // panel plane context menu (m_itemsPanel->setRotatePlaneCallback). Tilts /

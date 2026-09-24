@@ -869,6 +869,7 @@ void Application::renderMultiTransformPanel() {
     }
     m_multiTransformConditionsMet = conditionsMet;
     if (!conditionsMet || !m_multiTransformPanelOpen) return;
+    if (m_revolveActive) return; // no second transform beside the Revolve popup
 
     int n = m_selection->selectedBodyCount();
     char title[64];
@@ -3049,6 +3050,7 @@ void Application::renderSketchMovePanel() {
     }
     m_sketchMoveConditionsMet = conditionsMet;
     if (!conditionsMet || !m_sketchMovePanelOpen) return;
+    if (m_revolveActive) return; // moving the sketch would stale the Lathe profile
 
     ImGui::SetNextWindowSize(uiSz(340, 0), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Move Sketch###SketchMove", &m_sketchMovePanelOpen)) {
@@ -3564,6 +3566,9 @@ void Application::renderConstructionPlanePanel() {
 
 void Application::beginRevolve() {
     if (m_revolveActive) return;
+    // One tool at a time: the Lathe ghost and Rotate Body's live matrices
+    // must never sit beside another tool's preview.
+    cancelAllInteractivePreviews();
     m_revolveSketchId = -1;
     m_revolveAxisId   = -1;
     m_revolveBodyId   = -1;
@@ -3603,11 +3608,35 @@ void Application::beginRevolve() {
     // so revolving a selected profile silently committed a rotate-snapshot
     // step ("Batched transform") instead of a real, re-editable RevolveOp.
     m_revolveWhatIdx = (m_revolveSketchId >= 0) ? 1 : 0;
-    // Reset to a neutral start angle every time the popup opens so the
-    // user isn't surprised by the last session's value sticking around
-    // (and so live preview begins at "no rotation" and tracks the slider
-    // outwards from there).
-    m_revolveAngle = 0.0f;
+    if (m_revolveWhatIdx == 1 && m_inSketchMode) {
+        // The profile would go stale mid-edit (and otherToolActive() would
+        // close the popup on its first frame anyway).
+        showToast("Finish the sketch first, then Lathe it.");
+        return;
+    }
+    // Reset the start angle every time the popup opens so the last
+    // session's value doesn't stick. Rotate Body starts at "no rotation"
+    // (its live preview tracks the slider outwards from there); a Lathe at
+    // a full turn, the common case - 0 would be a degenerate sweep.
+    m_revolveAngle = (m_revolveWhatIdx == 1) ? 360.0f : 0.0f;
+    if (m_revolveWhatIdx == 1) {
+        auto sk = m_document->getSketch(m_revolveSketchId);
+        m_latheProfile = sk ? RevolveOp::largestRevolveProfile(*sk) : TopoDS_Shape();
+        m_latheAxis = LatheAxisChoice{};
+        m_latheAxis.worldIdx = m_revolveWorldAxisIdx;
+        const int line = sk ? defaultLatheAxisLine(*sk) : -1;
+        if (m_revolveAxisId >= 0) {
+            // A selected construction axis wins over any default.
+            m_latheAxis.source = LatheAxisSource::Construction;
+            m_latheAxis.axisId = m_revolveAxisId;
+        } else if (line >= 0) {
+            m_latheAxis.source = LatheAxisSource::SketchLine;
+            m_latheAxis.sketchLineId = line;
+        }
+        m_latheSig.clear();
+        m_lathePreviewOk = false;
+        m_lathePreviewSlow = false;
+    }
     m_revolveActive = true;
     std::snprintf(m_revolveAngleBuf, sizeof(m_revolveAngleBuf), "%.1f",
                   m_revolveAngle);
@@ -3626,6 +3655,12 @@ void Application::beginRevolve() {
 
 void Application::renderRevolvePopup() {
     if (!m_revolveActive) return;
+    // Another tool opened (by any path - not every begin cancels the rest):
+    // close before this popup's Apply can run beside its preview.
+    if (otherToolActive() || (m_revolveWhatIdx == 1 && m_inSketchMode)) {
+        cancelRevolve();
+        return;
+    }
 
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 320,
                                     ImGui::GetWindowPos().y + 50),
@@ -3671,6 +3706,79 @@ void Application::renderRevolvePopup() {
     ImGui::Separator();
     ImGui::TextColored(materializr::accentText(), "%s", materializr::tr("Axis"));
     std::vector<int> axisIds = m_document->getAllAxisIds();
+    if (lathe) {
+        // Lathe: its own LatheAxisChoice - a line of the profile's sketch
+        // (construction lines first: the usual centre line), a construction
+        // axis, or a world axis. Rotate Body keeps the combo below.
+        auto sk = m_document->getSketch(m_revolveSketchId);
+        auto lineLabel = [](const materializr::SketchLine& l) {
+            return std::string(materializr::tr("Line")) + " " + std::to_string(l.id) +
+                   (l.isConstruction ? std::string(" (") + materializr::tr("construction") + ")"
+                                     : std::string());
+        };
+        const char* userLabels[3] = {"X (user)", "Y (user)", "Z (user, floor-up)"};
+        std::string cur;
+        switch (m_latheAxis.source) {
+            case LatheAxisSource::SketchLine:
+                cur = std::string(materializr::tr("Line")) + " " +
+                      std::to_string(m_latheAxis.sketchLineId);
+                if (sk)
+                    for (const auto& l : sk->getLines())
+                        if (l.id == m_latheAxis.sketchLineId) cur = lineLabel(l);
+                break;
+            case LatheAxisSource::Construction:
+                cur = m_document->getAxisName(m_latheAxis.axisId) +
+                      " (id " + std::to_string(m_latheAxis.axisId) + ")";
+                break;
+            case LatheAxisSource::World:
+                cur = userLabels[std::clamp(m_latheAxis.worldIdx, 0, 2)];
+                break;
+        }
+        if (ImGui::BeginCombo("##latheAxisCombo", cur.c_str())) {
+            if (sk && !sk->getLines().empty()) {
+                ImGui::TextDisabled("%s", materializr::tr("Sketch lines"));
+                for (bool constructionPass : {true, false})
+                    for (const auto& l : sk->getLines()) {
+                        if (l.isConstruction != constructionPass) continue;
+                        const std::string label = lineLabel(l) + "##sl" + std::to_string(l.id);
+                        const bool sel = m_latheAxis.source == LatheAxisSource::SketchLine &&
+                                         m_latheAxis.sketchLineId == l.id;
+                        if (ImGui::Selectable(label.c_str(), sel)) {
+                            m_latheAxis.source = LatheAxisSource::SketchLine;
+                            m_latheAxis.sketchLineId = l.id;
+                        }
+                    }
+                ImGui::Separator();
+            }
+            for (int aid : axisIds) {
+                const auto* a = m_document->getAxis(aid);
+                if (!a) continue;
+                const std::string label = a->name + "  (id " + std::to_string(aid) + ")";
+                const bool sel = m_latheAxis.source == LatheAxisSource::Construction &&
+                                 m_latheAxis.axisId == aid;
+                if (ImGui::Selectable(label.c_str(), sel)) {
+                    m_latheAxis.source = LatheAxisSource::Construction;
+                    m_latheAxis.axisId = aid;
+                }
+            }
+            if (!axisIds.empty()) ImGui::Separator();
+            for (int i = 0; i < 3; ++i) {
+                const bool sel = m_latheAxis.source == LatheAxisSource::World &&
+                                 m_latheAxis.worldIdx == i;
+                if (ImGui::Selectable(userLabels[i], sel)) {
+                    m_latheAxis.source = LatheAxisSource::World;
+                    m_latheAxis.worldIdx = i;
+                    m_revolveWorldAxisIdx = i; // remembered for next time
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (m_latheAxis.source == LatheAxisSource::SketchLine && sk) {
+            for (const auto& l : sk->getLines())
+                if (l.id == m_latheAxis.sketchLineId && !l.isConstruction)
+                    ImGui::TextWrapped("%s", materializr::tr("A line through the profile splits it; make the line construction to revolve the whole profile."));
+        }
+    }
     std::string current;
     if (m_revolveAxisId >= 0) {
         current = m_document->getAxisName(m_revolveAxisId) +
@@ -3679,7 +3787,7 @@ void Application::renderRevolvePopup() {
         const char* worldLabels[3] = {"World X", "World Y (Z-up depth)", "World Z (Z-up up)"};
         current = worldLabels[std::clamp(m_revolveWorldAxisIdx, 0, 2)];
     }
-    if (ImGui::BeginCombo("##revAxisCombo", current.c_str())) {
+    if (!lathe && ImGui::BeginCombo("##revAxisCombo", current.c_str())) {
         for (int aid : axisIds) {
             const auto* a = m_document->getAxis(aid);
             if (!a) continue;
@@ -3712,6 +3820,7 @@ void Application::renderRevolvePopup() {
           if (materializr::parseFinite(m_revolveAngleBuf, a)) m_revolveAngle = a; }
         angleChanged = true;
     }
+    bool angleEditing = ImGui::IsItemActive();
     ImGui::SameLine(); ImGui::Text("°");
     if (ImGui::SliderFloat("##revAngSld", &m_revolveAngle,
                             (m_revolveWhatIdx == 0 ? -360.0f : 0.1f),
@@ -3720,6 +3829,9 @@ void Application::renderRevolvePopup() {
                       "%.1f", m_revolveAngle);
         angleChanged = true;
     }
+    angleEditing = angleEditing || ImGui::IsItemActive();
+    if (lathe && m_revolveAngle < 360.0f - 1e-4f)
+        ImGui::Checkbox(materializr::tr("Flip direction"), &m_latheAxis.flip);
     // Live preview: every angle change in Rotate Body mode applies a
     // fresh-from-snapshot rotation so the user sees the result without
     // having to Apply. Threshold guards against float jitter triggering a
@@ -3751,15 +3863,22 @@ void Application::renderRevolvePopup() {
             if (ImGui::RadioButton(modes[i], m_revolveModeIdx == i))
                 m_revolveModeIdx = i;
         }
-        if (m_revolveModeIdx != 0 && m_revolveBodyId < 0) {
-            ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.35f, 1.0f), "%s", materializr::tr("Boolean modes need a target body in the selection."));
-        }
     }
 
-    // Apply-enabled validation depends on the chosen What.
-    const bool canApply = (m_revolveWhatIdx == 0)
-                              ? !m_revolveBodyIds.empty()
-                              : (m_revolveSketchId >= 0);
+    // Apply-enabled validation depends on the chosen What. A Lathe also
+    // needs a built preview of exactly the current inputs (UI preflight;
+    // RevolveOp::execute itself is unchanged).
+    bool canApply = !m_revolveBodyIds.empty();
+    if (lathe) {
+        updateLathePreview(angleEditing);
+        std::string why;
+        canApply = latheCanApply(&why);
+        ImGui::Separator();
+        if (!why.empty())
+            ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.35f, 1.0f), "%s", why.c_str());
+        else
+            ImGui::TextDisabled("%s", materializr::tr("Preview shows the swept shape."));
+    }
 
     ImGui::Separator();
     ImGui::BeginDisabled(!canApply);
@@ -3769,20 +3888,11 @@ void Application::renderRevolvePopup() {
     bool cancelClicked = ImGui::Button(materializr::tr("Cancel"), materializr::uiSz(130, 0));
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) cancelClicked = true;
 
-    if (applyClicked && canApply) {
-        // Restore original first so TransformOp::execute can capture the
-        // pre-rotation state as its previousShape. Without this the real
-        // op would compute "previous = already-rotated", and undo would
-        // bring us back to the live-preview state instead of true origin.
-        revolveLiveRestore();
-        applyRevolve();
-        m_revolveActive = false;
-    } else if (cancelClicked) {
-        revolveLiveRestore();
-        m_revolveActive = false;
-    }
-
+    // End() before closing: commit/cancel only change state, but keep the
+    // window stack balanced whichever branch runs.
     ImGui::End();
+    if (applyClicked && canApply) commitRevolve();
+    else if (cancelClicked) cancelRevolve();
 }
 
 
@@ -4343,6 +4453,143 @@ void Application::revolveLiveRestore() {
     m_revolveLiveActive = false;
 }
 
+// ─── Lathe popup lifecycle + live preview ─────────────────────────────────
+// Its own renderer slot: the iop ghost (Push/Pull, Extrude) is -7777.
+static constexpr int kLathePreviewId = -7778;
+
+// Everything the Lathe ghost depends on; equal => the ghost on screen is
+// exactly what Apply would build.
+static std::string latheSignature(const LatheAxisChoice& a, float angle, int mode) {
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "%d|%d|%d|%d|%d|%ld|%d",
+                  static_cast<int>(a.source), a.worldIdx, a.axisId, a.sketchLineId,
+                  a.flip ? 1 : 0, std::lround(angle / 0.05f), mode);
+    return buf;
+}
+
+bool Application::otherToolActive() const {
+    // Every interactive state except Revolve's own. A new interactive tool
+    // must be added here, or the Lathe popup can outlive its preview.
+    return anyIopActive() || m_extrudeCtl.active() || m_ppCtl.active() ||
+           m_edgeCtl.active() || m_patternActive || m_threadActive ||
+           m_loftActive || m_bfillActive || m_patchActive ||
+           m_meshTraceSetupActive || m_planeOpActive || m_axisOpActive ||
+           m_primitivePopupActive || m_stlDialogActive || m_unfoldDialogActive ||
+           m_alignActive || m_rotPlaneActive || m_sketchPatternActive;
+    // Not here: the multi-transform and sketch-move panels. They open from
+    // the selection alone (2+ bodies with the rotate gizmo, one sketch with
+    // its gizmo armed) - exactly a Rotate Body / Lathe selection - so they
+    // would close this popup on its first frame. They hide while it is open
+    // instead (m_revolveActive checks in their render functions).
+}
+
+void Application::cancelRevolve() {
+    if (!m_revolveActive) return;
+    revolveLiveRestore(); // Rotate Body: model matrices back to identity
+    if (m_shapeRenderer) m_shapeRenderer->removeBody(kLathePreviewId);
+    m_latheProfile.Nullify();
+    m_latheSig.clear();
+    m_lathePreviewOk = false;
+    m_revolveArcDragging = false;
+    m_revolveActive = false;
+}
+
+void Application::commitRevolve() {
+    if (!m_revolveActive) return;
+    const bool can = (m_revolveWhatIdx == 0) ? !m_revolveBodyIds.empty()
+                                             : latheCanApply(nullptr);
+    if (!can) return;
+    // Restore original first so TransformOp::execute can capture the
+    // pre-rotation state as its previousShape. Without this the real
+    // op would compute "previous = already-rotated", and undo would
+    // bring us back to the live-preview state instead of true origin.
+    revolveLiveRestore();
+    applyRevolve();
+    cancelRevolve();
+}
+
+bool Application::latheCanApply(std::string* why) const {
+    auto fail = [why](const char* msg) {
+        if (why) *why = msg;
+        return false;
+    };
+    if (m_revolveSketchId < 0)
+        return fail(materializr::tr("Select a sketch profile and re-open."));
+    if (m_latheProfile.IsNull())
+        return fail(materializr::tr("The sketch has no closed profile to revolve."));
+    if (!(m_revolveAngle > 0.0f && m_revolveAngle <= 360.0f))
+        return fail(materializr::tr("Angle must be between 0 and 360\xC2\xB0."));
+    gp_Ax1 axis;
+    auto sk = m_document->getSketch(m_revolveSketchId);
+    if (!resolveLatheAxis(*m_document, sk.get(), m_latheAxis, axis))
+        return fail(m_latheAxis.source == LatheAxisSource::Construction
+                        ? materializr::tr("The chosen axis no longer exists.")
+                        : materializr::tr("The chosen sketch line is gone or has no length."));
+    if (m_revolveModeIdx != 0 && m_revolveBodyId < 0)
+        return fail(materializr::tr("Boolean modes need a target body in the selection."));
+    if (m_latheSig != latheSignature(m_latheAxis, m_revolveAngle, m_revolveModeIdx))
+        return fail(materializr::tr("Updating preview..."));
+    if (!m_lathePreviewOk)
+        return fail(materializr::tr("Can't build this sweep: the axis may cross the profile or lie across the sketch plane."));
+    if (why) why->clear();
+    return true;
+}
+
+void Application::updateLathePreview(bool angleEditing) {
+    if (!m_shapeRenderer || !m_document) return;
+    const std::string sig = latheSignature(m_latheAxis, m_revolveAngle, m_revolveModeIdx);
+    // A full rebuildMeshes() retires every slot, ghost included: rebuild it.
+    const bool slotMissing =
+        m_lathePreviewOk && m_shapeRenderer->findSlotByBody(kLathePreviewId) < 0;
+    if (sig == m_latheSig && !slotMissing) return;
+
+    gp_Ax1 axis;
+    auto sk = m_document->getSketch(m_revolveSketchId);
+    const bool inputsOk = !m_latheProfile.IsNull() &&
+                          m_revolveAngle > 0.0f && m_revolveAngle <= 360.0f &&
+                          resolveLatheAxis(*m_document, sk.get(), m_latheAxis, axis);
+    if (!inputsOk) {
+        m_shapeRenderer->removeBody(kLathePreviewId);
+        m_lathePreviewOk = false;
+        m_latheSig = sig;
+        return;
+    }
+    // Coalesce while the angle is being dragged/typed; once one rebuild has
+    // cost > 50 ms, wait for the release instead (a frame freezes at most
+    // once, then).
+    const auto now = std::chrono::steady_clock::now();
+    if (angleEditing && sig != m_latheSig &&
+        (m_lathePreviewSlow || now - m_latheLastRebuild < std::chrono::milliseconds(60)))
+        return;
+
+    TopoDS_Shape tool = RevolveOp::revolveProfile(m_latheProfile, axis, m_revolveAngle);
+    bool ok = !tool.IsNull();
+    if (ok) {
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(tool, g);
+        ok = g.Mass() > 1e-9;
+    }
+    if (ok) {
+        // Same coarse meshing and tint as the iop ghost.
+        const int slot = m_shapeRenderer->setBodyMesh(kLathePreviewId, tool, 0.1f, 0.5f);
+        if (slot >= 0) {
+            m_shapeRenderer->setSubtractPreview(slot, m_revolveModeIdx == 2);
+            m_shapeRenderer->setColor(slot, glm::vec3(0.55f, 0.75f, 1.0f));
+        }
+    } else {
+        m_shapeRenderer->removeBody(kLathePreviewId);
+    }
+    const auto done = std::chrono::steady_clock::now();
+    const double ms = std::chrono::duration<double, std::milli>(done - now).count();
+    if (ms > 50.0) m_lathePreviewSlow = true;
+    if (materializr::isVerbose())
+        std::fprintf(stderr, "[Lathe] preview rebuilt in %.1f ms (ok=%d slow=%d)\n",
+                     ms, int(ok), int(m_lathePreviewSlow));
+    m_latheLastRebuild = done;
+    m_latheSig = sig;
+    m_lathePreviewOk = ok;
+}
+
 void Application::applyRevolve() {
     if (!m_history || !m_document) return;
     auto trackBodies = trackBodyChanges(); // re-tessellate only what changes
@@ -4440,36 +4687,21 @@ void Application::applyRevolve() {
         return;
     }
 
-    // Sweep Sketch path - original RevolveOp flow.
+    // Sweep Sketch path: the profile resolved at open (the same largest-
+    // region pick RevolveOp re-derives on reload) about the Lathe's axis.
     if (m_revolveSketchId < 0) return;
     auto sk = m_document->getSketch(m_revolveSketchId);
-    if (!sk) return;
-    auto regions = sk->buildRegions();
-    // Pick the outermost region (largest outer bbox) - its face carries any
-    // inner boundaries as holes. Matches RevolveOp::rebuildProfileFromSketch
-    // so reloads re-derive the same profile.
-    int bestIdx = -1;
-    double bestDiag = -1.0;
-    for (size_t i = 0; i < regions.size(); ++i) {
-        if (regions[i].face.IsNull() || regions[i].outerWire.IsNull()) continue;
-        Bnd_Box bb;
-        BRepBndLib::Add(regions[i].outerWire, bb);
-        if (bb.IsVoid()) continue;
-        double x0, y0, z0, x1, y1, z1;
-        bb.Get(x0, y0, z0, x1, y1, z1);
-        double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-        double diag = dx * dx + dy * dy + dz * dz;
-        if (diag > bestDiag) { bestDiag = diag; bestIdx = static_cast<int>(i); }
-    }
-    if (bestIdx < 0) {
-        std::fprintf(stderr, "[Revolve] sketch has no closed region to revolve\n");
+    gp_Ax1 latheAxis;
+    if (m_latheProfile.IsNull() ||
+        !resolveLatheAxis(*m_document, sk.get(), m_latheAxis, latheAxis)) {
+        showToast(materializr::tr("Lathe could not be built with this axis and profile."));
         return;
     }
 
     auto op = std::make_unique<RevolveOp>();
-    op->setProfile(regions[bestIdx].face);
+    op->setProfile(m_latheProfile);
     op->setSketchSource(m_revolveSketchId); // for reload profile re-derivation
-    op->setAxis(gp_Ax1(axisOrigin, axisDir));
+    op->setAxis(latheAxis);
     op->setAngle(static_cast<double>(m_revolveAngle));
     RevolveMode mode = RevolveMode::NewBody;
     switch (m_revolveModeIdx) {
@@ -4486,6 +4718,7 @@ void Application::applyRevolve() {
                      m_revolveAngle, m_revolveModeIdx);
     } else {
         std::fprintf(stderr, "[Revolve] op execute failed\n");
+        showToast(materializr::tr("Lathe could not be built with this axis and profile."));
     }
 }
 

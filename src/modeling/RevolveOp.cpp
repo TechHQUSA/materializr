@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <BRepPrimAPI_MakeRevol.hxx>
+#include <ElSLib.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Common.hxx>
@@ -23,6 +24,94 @@
 #endif
 
 RevolveOp::RevolveOp() = default;
+
+TopoDS_Shape RevolveOp::revolveProfile(const TopoDS_Shape& profile, const gp_Ax1& axis,
+                                       double angleDeg) {
+    if (profile.IsNull()) return {};
+    try {
+        if (std::abs(angleDeg - 360.0) < 1e-6) {
+            // Full revolution
+            BRepPrimAPI_MakeRevol revol(profile, axis);
+            revol.Build();
+            if (!revol.IsDone()) return {};
+            return revol.Shape();
+        }
+        // Partial revolution
+        BRepPrimAPI_MakeRevol revol(profile, axis, angleDeg * M_PI / 180.0);
+        revol.Build();
+        if (!revol.IsDone()) return {};
+        return revol.Shape();
+    } catch (...) {
+        return {};
+    }
+}
+
+TopoDS_Face RevolveOp::largestRevolveProfile(const materializr::Sketch& sketch) {
+    auto regions = sketch.buildRegions();
+    int bestIdx = -1;
+    double bestDiag = -1.0;
+    for (size_t i = 0; i < regions.size(); ++i) {
+        if (regions[i].face.IsNull() || regions[i].outerWire.IsNull()) continue;
+        Bnd_Box bb;
+        BRepBndLib::Add(regions[i].outerWire, bb);
+        if (bb.IsVoid()) continue;
+        double x0, y0, z0, x1, y1, z1;
+        bb.Get(x0, y0, z0, x1, y1, z1);
+        double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+        double diag = dx * dx + dy * dy + dz * dz;
+        if (diag > bestDiag) { bestDiag = diag; bestIdx = static_cast<int>(i); }
+    }
+    return bestIdx < 0 ? TopoDS_Face() : regions[bestIdx].face;
+}
+
+bool resolveLatheAxis(const Document& doc, const materializr::Sketch* sketch,
+                      const LatheAxisChoice& choice, gp_Ax1& out) {
+    gp_Pnt origin(0, 0, 0);
+    gp_Dir dir(0, 0, 1);
+    switch (choice.source) {
+        case LatheAxisSource::SketchLine: {
+            if (!sketch) return false;
+            const materializr::SketchLine* line = nullptr;
+            for (const auto& l : sketch->getLines())
+                if (l.id == choice.sketchLineId) { line = &l; break; }
+            if (!line) return false;
+            const auto* a = sketch->getPoint(line->startPointId);
+            const auto* b = sketch->getPoint(line->endPointId);
+            if (!a || !b) return false;
+            const gp_Pln& pln = sketch->getPlane();
+            const gp_Pnt pa = ElSLib::Value(a->pos.x, a->pos.y, pln);
+            const gp_Pnt pb = ElSLib::Value(b->pos.x, b->pos.y, pln);
+            if (pa.Distance(pb) < 1e-6) return false;
+            origin = pa;
+            dir = gp_Dir(gp_Vec(pa, pb));
+            break;
+        }
+        case LatheAxisSource::Construction: {
+            const auto* ax = doc.getAxis(choice.axisId);
+            if (!ax) return false; // deleted: refuse rather than spin about +Z
+            origin = ax->origin;
+            dir = ax->direction;
+            break;
+        }
+        case LatheAxisSource::World:
+            switch (choice.worldIdx) {
+                case 0: dir = gp_Dir(1, 0, 0); break;
+                case 1: dir = gp_Dir(0, 0, 1); break; // user Y = world Z
+                case 2: dir = gp_Dir(0, 1, 0); break; // user Z = world Y up
+                default: return false;
+            }
+            break;
+    }
+    if (choice.flip) dir.Reverse();
+    out = gp_Ax1(origin, dir);
+    return true;
+}
+
+int defaultLatheAxisLine(const materializr::Sketch& sketch) {
+    for (const auto& l : sketch.getLines())
+        if (l.isConstruction) return l.id;
+    return -1;
+}
 
 void RevolveOp::setProfile(const TopoDS_Shape& profile) {
     m_profile = profile;
@@ -56,9 +145,6 @@ bool RevolveOp::execute(Document& doc) {
     }
 
     try {
-        // Convert degrees to radians
-        double angleRad = m_angle * M_PI / 180.0;
-
         // Reconstruct axis from current UI values
         gp_Pnt origin(m_axisOriginX, m_axisOriginY, m_axisOriginZ);
         double mag = std::sqrt(m_axisDirX * m_axisDirX +
@@ -70,24 +156,9 @@ bool RevolveOp::execute(Document& doc) {
         gp_Dir dir(m_axisDirX, m_axisDirY, m_axisDirZ);
         m_axis = gp_Ax1(origin, dir);
 
-        TopoDS_Shape revolvedShape;
-
-        if (std::abs(m_angle - 360.0) < 1e-6) {
-            // Full revolution
-            BRepPrimAPI_MakeRevol revol(m_profile, m_axis);
-            revol.Build();
-            if (!revol.IsDone()) {
-                return false;
-            }
-            revolvedShape = revol.Shape();
-        } else {
-            // Partial revolution
-            BRepPrimAPI_MakeRevol revol(m_profile, m_axis, angleRad);
-            revol.Build();
-            if (!revol.IsDone()) {
-                return false;
-            }
-            revolvedShape = revol.Shape();
+        TopoDS_Shape revolvedShape = revolveProfile(m_profile, m_axis, m_angle);
+        if (revolvedShape.IsNull()) {
+            return false;
         }
 
         // Apply boolean mode
@@ -174,25 +245,11 @@ bool RevolveOp::rebuildProfileFromSketch(Document& doc) {
     if (m_sketchId < 0) return false;
     auto sk = doc.getSketch(m_sketchId);
     if (!sk) return false;
-    auto regions = sk->buildRegions();
-    // Outermost region (largest outer bbox) - mirrors the Revolve popup's
-    // creation pick, so a reload re-derives the same profile (its face
-    // carries any inner boundaries as holes).
-    int bestIdx = -1;
-    double bestDiag = -1.0;
-    for (size_t i = 0; i < regions.size(); ++i) {
-        if (regions[i].face.IsNull() || regions[i].outerWire.IsNull()) continue;
-        Bnd_Box bb;
-        BRepBndLib::Add(regions[i].outerWire, bb);
-        if (bb.IsVoid()) continue;
-        double x0, y0, z0, x1, y1, z1;
-        bb.Get(x0, y0, z0, x1, y1, z1);
-        double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
-        double diag = dx * dx + dy * dy + dz * dz;
-        if (diag > bestDiag) { bestDiag = diag; bestIdx = static_cast<int>(i); }
-    }
-    if (bestIdx < 0) return false;
-    m_profile = regions[bestIdx].face;
+    // Outermost region (largest outer bbox) - the same pick the Lathe popup
+    // makes at creation, so a reload re-derives the same profile.
+    TopoDS_Face f = largestRevolveProfile(*sk);
+    if (f.IsNull()) return false;
+    m_profile = f;
     return true;
 }
 
