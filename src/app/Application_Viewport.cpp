@@ -6161,7 +6161,7 @@ void Application::renderViewport() {
                         if (glm::length(pos - pt.pos) < pointTol) { outPointId = pt.id; return; }
                     }
                     float bestD = 0.0f;
-                    const float lineTol = std::max(m_sketchTool->getGridStep() * 0.5f, 0.5f);
+                    const float lineTol = m_sketchTool->selectTolerance();
                     for (const auto& l : m_activeSketch->getLines()) {
                         const SketchPoint* a = m_activeSketch->getPoint(l.startPointId);
                         const SketchPoint* b = m_activeSketch->getPoint(l.endPointId);
@@ -6199,6 +6199,8 @@ void Application::renderViewport() {
                                 outCurveId = a.id; bestC = d;
                             }
                         }
+                        if (outCurveId < 0)
+                            outCurveId = m_sketchTool->pickSpline(pos, lineTol);
                     }
                 };
 

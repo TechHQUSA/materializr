@@ -489,6 +489,11 @@ add_executable(test_sketch_select_delete_polygon test_sketch_select_delete_polyg
 target_link_libraries(test_sketch_select_delete_polygon PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_sketch_select_delete_polygon COMMAND test_sketch_select_delete_polygon)
 
+# Select-mode click picks splines (sampled-curve distance, raw cursor)
+add_executable(test_sketch_spline_click_select test_sketch_spline_click_select.cpp)
+target_link_libraries(test_sketch_spline_click_select PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_sketch_spline_click_select COMMAND test_sketch_spline_click_select)
+
 # Face-sketch grid direction: world-aligned edge beats the longest diagonal
 add_executable(test_sketch_plane_axis test_sketch_plane_axis.cpp)
 target_link_libraries(test_sketch_plane_axis PRIVATE materializr_core gtest gtest_main)

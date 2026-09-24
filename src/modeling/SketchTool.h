@@ -119,6 +119,14 @@ public:
     }
     // Select every element in the active sketch (used by Ctrl+A / double-click).
     void selectAll();
+    // Pick radius (sketch units) for clicking lines and curves in Select mode.
+    // The app's click pre-pick uses it too, so both agree on what was hit.
+    float selectTolerance() const {
+        return std::max(tolStep() * 0.5f, 0.5f) * snapScale();
+    }
+    // Nearest spline whose drawn curve (sampleSpline2D(sp, 12)) passes within
+    // `tol` of `pos`; -1 if none.
+    int pickSpline(glm::vec2 pos, float tol) const;
     // Replace the current selection with the given ids.
     void setSelection(const std::set<int>& pointIds, const std::set<int>& lineIds) {
         m_selectedPoints = pointIds;

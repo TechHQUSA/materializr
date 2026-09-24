@@ -103,7 +103,10 @@ void SketchTool::onMouseDown(glm::vec2 pos, bool addToSel) {
 
     switch (m_mode) {
         case SketchToolMode::Select:
-            handleSelectTool(snapped);
+            // Raw cursor, like Offset: the app pre-picks the raw position, and
+            // grid-rounding a click can move it off a diagonal curve past the
+            // pick tolerance.
+            handleSelectTool(pos);
             break;
         case SketchToolMode::Line:
             handleLineTool(snapped);
@@ -2292,16 +2295,39 @@ void SketchTool::selectAll() {
     m_selectedLines.clear();
     m_selectedCircles.clear();
     m_selectedArcs.clear();
+    m_selectedSplines.clear();
     for (const auto& p : m_sketch->getPoints())  m_selectedPoints.insert(p.id);
     for (const auto& l : m_sketch->getLines())   m_selectedLines.insert(l.id);
     for (const auto& c : m_sketch->getCircles()) m_selectedCircles.insert(c.id);
     for (const auto& a : m_sketch->getArcs())    m_selectedArcs.insert(a.id);
+    for (const auto& s : m_sketch->getSplines()) m_selectedSplines.insert(s.id);
+}
+
+int SketchTool::pickSpline(glm::vec2 pos, float tol) const {
+    if (!m_sketch) return -1;
+    int best = -1;
+    float bestD = 0.0f;
+    for (const auto& sp : m_sketch->getSplines()) {
+        const std::vector<glm::vec2> pts = m_sketch->sampleSpline2D(sp, 12);
+        for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            glm::vec2 ab = pts[i + 1] - pts[i];
+            float len2 = glm::dot(ab, ab);
+            float t = len2 < 1e-12f ? 0.0f
+                                    : glm::clamp(glm::dot(pos - pts[i], ab) / len2, 0.0f, 1.0f);
+            float d = glm::distance(pts[i] + ab * t, pos);
+            if (d < tol && (best < 0 || d < bestD)) {
+                best = sp.id;
+                bestD = d;
+            }
+        }
+    }
+    return best;
 }
 
 void SketchTool::handleSelectTool(glm::vec2 pos) {
     if (!m_sketch) return;
 
-    // Hit-test priority: point first, then line, then circle/arc perimeter.
+    // Hit-test priority: point first, then line, then circle/arc/spline.
     // Points and line segments are usually the user's intended target; the
     // curve perimeters back them up when the click doesn't land on either.
     int nearPt = findCoincidentPoint(pos, -1);
@@ -2309,7 +2335,8 @@ void SketchTool::handleSelectTool(glm::vec2 pos) {
     int nearLine = -1;
     int nearCircle = -1;
     int nearArc = -1;
-    const float tol = std::max(tolStep() * 0.5f, 0.5f) * snapScale(); // sketch units (wider on touch)
+    int nearSpline = -1;
+    const float tol = selectTolerance(); // sketch units (wider on touch)
     if (nearPt < 0) {
         // Line segments.
         float bestD = 0.0f;
@@ -2355,6 +2382,7 @@ void SketchTool::handleSelectTool(glm::vec2 pos) {
                     bestArcD = d;
                 }
             }
+            nearSpline = pickSpline(pos, tol);
         }
     }
 
@@ -2364,13 +2392,15 @@ void SketchTool::handleSelectTool(glm::vec2 pos) {
         (nearPt    >= 0 && m_selectedPoints.count(nearPt))   ||
         (nearLine  >= 0 && m_selectedLines.count(nearLine))  ||
         (nearCircle>= 0 && m_selectedCircles.count(nearCircle)) ||
-        (nearArc   >= 0 && m_selectedArcs.count(nearArc));
+        (nearArc   >= 0 && m_selectedArcs.count(nearArc)) ||
+        (nearSpline>= 0 && m_selectedSplines.count(nearSpline));
 
     if (!m_lastDownAddedToSel && !reclickedSelected) {
         m_selectedPoints.clear();
         m_selectedLines.clear();
         m_selectedCircles.clear();
         m_selectedArcs.clear();
+        m_selectedSplines.clear();
     }
 
     if (nearPt >= 0) {
@@ -2399,6 +2429,13 @@ void SketchTool::handleSelectTool(glm::vec2 pos) {
             else m_selectedArcs.insert(nearArc);
         } else {
             m_selectedArcs.insert(nearArc);
+        }
+    } else if (nearSpline >= 0) {
+        if (m_lastDownAddedToSel) {
+            if (m_selectedSplines.count(nearSpline)) m_selectedSplines.erase(nearSpline);
+            else m_selectedSplines.insert(nearSpline);
+        } else {
+            m_selectedSplines.insert(nearSpline);
         }
     }
     // Empty space + no modifier: selection already cleared above.
