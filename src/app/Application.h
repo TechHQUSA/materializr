@@ -1017,13 +1017,9 @@ private:
 
     // Configurable camera mouse bindings (ImGuiMouseButton values: 0=Left,1=Right,
     // 2=Middle). Zoom is always the scroll wheel. Edited in File > Settings.
-#if defined(MZ_MOBILE)
-    int m_orbitButton = 0; // Left (trackpad default; rebindable in Settings)
-    int m_panButton = 0;   // Left
-#else
-    int m_orbitButton = 2; // Middle
-    int m_panButton = 1;   // Right
-#endif
+    // Mobile defaults to the Trackpad scheme, desktop to Materializr's.
+    materializr::NavScheme m_nav = materializr::AppSettings::defaultNavScheme();
+    bool m_invertWheelZoom = false;
     // Touch multi-select toggle: the finger stand-in for holding Ctrl. While on,
     // the viewport selection code runs as if Ctrl were held (taps add/toggle
     // instead of replacing). Driven by the on-screen button in the viewport.
@@ -1059,8 +1055,7 @@ private:
     // io.WantTextInput; typed text still flows into whatever field is focused.
     bool m_softKeyboardForced = false;
     bool m_showSettings = false;
-    int m_settingsOrbitButton = 2; // staged value in the Settings dialog
-    int m_settingsPanButton = 1;
+    materializr::NavScheme m_settingsNav = materializr::AppSettings::defaultNavScheme(); // staged in Settings
 
     // Touch mode (large UI + touch gestures) staged value for the Settings
     // dialog. The live state lives in the materializr::touchMode() global; this

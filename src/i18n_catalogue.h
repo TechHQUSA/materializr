@@ -287,7 +287,16 @@ inline const TrEntry kEsCatalogue[] = {
     { "Classic: the traditional docked panels and menu bar. Modern: a top app bar, tool rail and side panel. im-touch: a near-zero-chrome full-screen viewport with floating controls only. Switches immediately; each layout keeps its own arrangement.", "Cl\xc3""\xa1""sico: los paneles acoplados y la barra de men\xc3""\xba"" tradicionales. Moderno: barra superior, riel de herramientas y panel lateral. im-touch: vista a pantalla completa casi sin marcos, solo con controles flotantes. Cambia al instante; cada dise\xc3""\xb1""o conserva su propia disposici\xc3""\xb3""n." },
     { "Settings persist across launches.", "La configuraci\xc3""\xb3""n se conserva entre sesiones." },
     { "Lighting controls how evenly the model is lit.", "La iluminaci\xc3""\xb3""n controla la uniformidad con la que se ilumina el modelo." },
-    { "Orbit/Pan buttons take effect on Apply.", "Los botones de \xc3""\xb3""rbita/paneo se aplican al pulsar Aplicar." },
+    { "Pick the navigation of the CAD tool your hands already know, or set each drag yourself. The scroll wheel always zooms.", "Elige la navegaci\xc3""\xb3""n de la herramienta CAD que ya conoces o configura cada arrastre. La rueda del rat\xc3""\xb3""n siempre hace zoom." },
+    { "Control scheme", "Esquema de control" },
+    { "None", "Ninguno" },
+    { "No modifier", "Sin modificador" },
+    { "Pan (alt)", "Desplazamiento (alt.)" },
+    { "Drag zoom", "Zoom al arrastrar" },
+    { "Invert drag zoom (drag down zooms in)", "Invertir zoom al arrastrar (arrastrar hacia abajo acerca)" },
+    { "Invert scroll-wheel zoom", "Invertir zoom de la rueda" },
+    { "Two drags share the same button and modifiers; only one of them will work.", "Dos arrastres usan el mismo bot\xc3""\xb3""n y modificadores; solo funcionar\xc3""\xa1"" uno." },
+    { "Mouse bindings take effect on Apply.", "Los controles del rat\xc3""\xb3""n se aplican al pulsar Aplicar." },
     { "View-only: bodies are not modified.", "Solo visualizaci\xc3""\xb3""n: los cuerpos no se modifican." },
     { "Labels are user-Z-up: Z is the floor-up axis.", "Las etiquetas usan Z hacia arriba: Z es el eje vertical." },
     { "Computed on Apply - may take a few seconds.", "Se calcula al aplicar: puede tardar unos segundos." },
@@ -399,7 +408,6 @@ inline const TrEntry kEsCatalogue[] = {
     { "Buy us a Coffee", "Inv\xc3""\xad""tanos un caf\xc3""\xa9""" },
     { "Cancel the action and discard its preview", "Cancela la acci\xc3""\xb3""n y descarta su vista previa" },
     { "Centre: %s", "Centro: %s" },
-    { "Choose which mouse button orbits and which pans. Zoom is always the scroll wheel.", "Elige qu\xc3""\xa9"" bot\xc3""\xb3""n del rat\xc3""\xb3""n orbita y cu\xc3""\xa1""l desplaza. El zoom siempre es la rueda del rat\xc3""\xb3""n." },
     { "Choose your workspace", "Elige tu espacio de trabajo" },
     { "Chord & Radius scale the arc (sweep kept); Sweep changes the angle. Press Enter to apply.", "Cuerda y Radio escalan el arco (se conserva el barrido); Barrido cambia el \xc3""\xa1""ngulo. Presiona Enter para aplicar." },
     { "Claude (Anthropic) - pair-coding collaborator", "Claude (Anthropic) - colaborador de programaci\xc3""\xb3""n en pareja" },
@@ -703,7 +711,6 @@ inline const TrEntry kEsCatalogue[] = {
     { "Total area (%d faces): %s", "\xc3""\x81""rea total (%d caras): %s" },
     { "Total length (%d edges): %s", "Longitud total (%d aristas): %s" },
     { "Total width: %s", "Ancho total: %s" },
-    { "Trackpad mode (left-drag = orbit, Shift+left = pan)", "Modo panel t\xc3""\xa1""ctil (arrastrar con el bot\xc3""\xb3""n izquierdo = orbitar, Shift+izquierdo = desplazar)" },
     { "Translation: (%.3f, %.3f, %.3f)", "Traslaci\xc3""\xb3""n: (%.3f, %.3f, %.3f)" },
     { "Transmission: %.2f", "Transmisi\xc3""\xb3""n: %.2f" },
     { "Trim a sketch segment at the nearest intersections.", "Recorta un segmento del boceto en las intersecciones m\xc3""\xa1""s cercanas." },
@@ -1204,7 +1211,7 @@ inline const TrEntry kEsCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Cierra este di\xc3""\xa1""logo. Cada plano conserva lo que hayas colocado (o no) - vuelve a seleccionar un plano en cualquier momento para ajustarlo m\xc3""\xa1""s." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Deshace toda esta configuraci\xc3""\xb3""n - elimina los 3 planos y bocetos, y vuelve a mostrar la malla. Igual que Ctrl+Z justo despu\xc3""\xa9""s de ejecutar Configurar planos de calco." },
 };
-inline constexpr int kEsCount = 1192;
+inline constexpr int kEsCount = 1199;
 
 // --- Portuguese ---
 inline const TrEntry kPtCatalogue[] = {
@@ -1484,7 +1491,16 @@ inline const TrEntry kPtCatalogue[] = {
     { "Classic: the traditional docked panels and menu bar. Modern: a top app bar, tool rail and side panel. im-touch: a near-zero-chrome full-screen viewport with floating controls only. Switches immediately; each layout keeps its own arrangement.", "Cl\xc3""\xa1""ssico: os pain\xc3""\xa9""is encaixados e a barra de menus tradicionais. Moderno: barra superior, trilho de ferramentas e painel lateral. im-touch: viewport em tela cheia quase sem moldura, apenas com controles flutuantes. Muda imediatamente; cada layout mant\xc3""\xa9""m sua pr\xc3""\xb3""pria disposi\xc3""\xa7""\xc3""\xa3""o." },
     { "Settings persist across launches.", "As configura\xc3""\xa7""\xc3""\xb5""es persistem entre execu\xc3""\xa7""\xc3""\xb5""es." },
     { "Lighting controls how evenly the model is lit.", "A ilumina\xc3""\xa7""\xc3""\xa3""o controla a uniformidade com que o modelo \xc3""\xa9"" iluminado." },
-    { "Orbit/Pan buttons take effect on Apply.", "Os bot\xc3""\xb5""es de \xc3""\xb3""rbita/pan s\xc3""\xa3""o aplicados ao clicar em Aplicar." },
+    { "Pick the navigation of the CAD tool your hands already know, or set each drag yourself. The scroll wheel always zooms.", "Escolha a navega\xc3""\xa7""\xc3""\xa3""o da ferramenta CAD que voc\xc3""\xaa"" j\xc3""\xa1"" conhece ou configure cada arrasto. A roda do mouse sempre faz zoom." },
+    { "Control scheme", "Esquema de controle" },
+    { "None", "Nenhum" },
+    { "No modifier", "Sem modificador" },
+    { "Pan (alt)", "Panor\xc3""\xa2""mica (alt.)" },
+    { "Drag zoom", "Zoom ao arrastar" },
+    { "Invert drag zoom (drag down zooms in)", "Inverter zoom ao arrastar (arrastar para baixo aproxima)" },
+    { "Invert scroll-wheel zoom", "Inverter zoom da roda" },
+    { "Two drags share the same button and modifiers; only one of them will work.", "Dois arrastos usam o mesmo bot\xc3""\xa3""o e modificadores; s\xc3""\xb3"" um vai funcionar." },
+    { "Mouse bindings take effect on Apply.", "Os controles do mouse s\xc3""\xa3""o aplicados ao clicar em Aplicar." },
     { "View-only: bodies are not modified.", "Somente visualiza\xc3""\xa7""\xc3""\xa3""o: os corpos n\xc3""\xa3""o s\xc3""\xa3""o modificados." },
     { "Labels are user-Z-up: Z is the floor-up axis.", "Os r\xc3""\xb3""tulos usam Z para cima: Z \xc3""\xa9"" o eixo vertical." },
     { "Computed on Apply - may take a few seconds.", "Calculado ao aplicar - pode levar alguns segundos." },
@@ -1596,7 +1612,6 @@ inline const TrEntry kPtCatalogue[] = {
     { "Buy us a Coffee", "Pague-nos um caf\xc3""\xa9""" },
     { "Cancel the action and discard its preview", "Cancele a a\xc3""\xa7""\xc3""\xa3""o e descarte sua pr\xc3""\xa9""-visualiza\xc3""\xa7""\xc3""\xa3""o" },
     { "Centre: %s", "Centro: %s" },
-    { "Choose which mouse button orbits and which pans. Zoom is always the scroll wheel.", "Escolha qual bot\xc3""\xa3""o do mouse orbita e qual move a vista. O zoom \xc3""\xa9"" sempre a roda do mouse." },
     { "Choose your workspace", "Escolha seu espa\xc3""\xa7""o de trabalho" },
     { "Chord & Radius scale the arc (sweep kept); Sweep changes the angle. Press Enter to apply.", "Corda e Raio escalonam o arco (a varredura \xc3""\xa9"" mantida); Varredura altera o \xc3""\xa2""ngulo. Pressione Enter para aplicar." },
     { "Claude (Anthropic) - pair-coding collaborator", "Claude (Anthropic) - colaborador de programa\xc3""\xa7""\xc3""\xa3""o em par" },
@@ -1900,7 +1915,6 @@ inline const TrEntry kPtCatalogue[] = {
     { "Total area (%d faces): %s", "\xc3""\x81""rea total (%d faces): %s" },
     { "Total length (%d edges): %s", "Comprimento total (%d arestas): %s" },
     { "Total width: %s", "Largura total: %s" },
-    { "Trackpad mode (left-drag = orbit, Shift+left = pan)", "Modo trackpad (arrastar com o bot\xc3""\xa3""o esquerdo = orbitar, Shift+esquerdo = panor\xc3""\xa2""mica)" },
     { "Translation: (%.3f, %.3f, %.3f)", "Transla\xc3""\xa7""\xc3""\xa3""o: (%.3f, %.3f, %.3f)" },
     { "Transmission: %.2f", "Transmiss\xc3""\xa3""o: %.2f" },
     { "Trim a sketch segment at the nearest intersections.", "Apare um segmento do esbo\xc3""\xa7""o nas interse\xc3""\xa7""\xc3""\xb5""es mais pr\xc3""\xb3""ximas." },
@@ -2401,7 +2415,7 @@ inline const TrEntry kPtCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Fecha esta caixa de di\xc3""\xa1""logo. Cada plano mant\xc3""\xa9""m o que voc\xc3""\xaa"" colocou (ou n\xc3""\xa3""o) - selecione novamente um plano a qualquer momento para ajust\xc3""\xa1""-lo mais." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Desfaz toda esta configura\xc3""\xa7""\xc3""\xa3""o - remove os 3 planos e esbo\xc3""\xa7""os, e volta a mostrar a malha. O mesmo que Ctrl+Z logo ap\xc3""\xb3""s executar Configurar planos de decalque." },
 };
-inline constexpr int kPtCount = 1192;
+inline constexpr int kPtCount = 1199;
 
 // --- French ---
 inline const TrEntry kFrCatalogue[] = {
@@ -2681,7 +2695,16 @@ inline const TrEntry kFrCatalogue[] = {
     { "Classic: the traditional docked panels and menu bar. Modern: a top app bar, tool rail and side panel. im-touch: a near-zero-chrome full-screen viewport with floating controls only. Switches immediately; each layout keeps its own arrangement.", "Classique : les panneaux ancr\xc3""\xa9""s et la barre de menus traditionnels. Moderne : barre sup\xc3""\xa9""rieure, rail d'outils et panneau lat\xc3""\xa9""ral. im-touch : vue plein \xc3""\xa9""cran quasi sans habillage, avec uniquement des contr\xc3""\xb4""les flottants. Changement imm\xc3""\xa9""diat ; chaque disposition garde la sienne." },
     { "Settings persist across launches.", "Les param\xc3""\xa8""tres sont conserv\xc3""\xa9""s d'une session \xc3""\xa0"" l'autre." },
     { "Lighting controls how evenly the model is lit.", "L'\xc3""\xa9""clairage d\xc3""\xa9""termine l'uniformit\xc3""\xa9"" de l'\xc3""\xa9""clairage du mod\xc3""\xa8""le." },
-    { "Orbit/Pan buttons take effect on Apply.", "Les boutons d'orbite/panoramique prennent effet \xc3""\xa0"" la validation." },
+    { "Pick the navigation of the CAD tool your hands already know, or set each drag yourself. The scroll wheel always zooms.", "Choisissez la navigation du logiciel de CAO que vous connaissez d\xc3""\xa9""j\xc3""\xa0"", ou r\xc3""\xa9""glez chaque glisser vous-m\xc3""\xaa""me. La molette zoome toujours." },
+    { "Control scheme", "Sch\xc3""\xa9""ma de contr\xc3""\xb4""le" },
+    { "None", "Aucun" },
+    { "No modifier", "Sans modificateur" },
+    { "Pan (alt)", "Panoramique (alt.)" },
+    { "Drag zoom", "Zoom par glisser" },
+    { "Invert drag zoom (drag down zooms in)", "Inverser le zoom par glisser (glisser vers le bas rapproche)" },
+    { "Invert scroll-wheel zoom", "Inverser le zoom de la molette" },
+    { "Two drags share the same button and modifiers; only one of them will work.", "Deux glisser utilisent le m\xc3""\xaa""me bouton et les m\xc3""\xaa""mes modificateurs ; un seul fonctionnera." },
+    { "Mouse bindings take effect on Apply.", "Les commandes de la souris prennent effet \xc3""\xa0"" la validation." },
     { "View-only: bodies are not modified.", "Affichage seul : les corps ne sont pas modifi\xc3""\xa9""s." },
     { "Labels are user-Z-up: Z is the floor-up axis.", "Les rep\xc3""\xa8""res sont en Z vers le haut : Z est l'axe vertical." },
     { "Computed on Apply - may take a few seconds.", "Calcul\xc3""\xa9"" \xc3""\xa0"" la validation - peut prendre quelques secondes." },
@@ -2793,7 +2816,6 @@ inline const TrEntry kFrCatalogue[] = {
     { "Buy us a Coffee", "Offrez-nous un caf\xc3""\xa9""" },
     { "Cancel the action and discard its preview", "Annuler l'action et abandonner son aper\xc3""\xa7""u" },
     { "Centre: %s", "Centre : %s" },
-    { "Choose which mouse button orbits and which pans. Zoom is always the scroll wheel.", "Choisissez le bouton de la souris qui fait orbiter et celui qui d\xc3""\xa9""place la vue. Le zoom est toujours la molette." },
     { "Choose your workspace", "Choisissez votre espace de travail" },
     { "Chord & Radius scale the arc (sweep kept); Sweep changes the angle. Press Enter to apply.", "Corde et Rayon redimensionnent l'arc (le balayage est conserv\xc3""\xa9"") ; Balayage change l'angle. Appuyez sur Entr\xc3""\xa9""e pour appliquer." },
     { "Claude (Anthropic) - pair-coding collaborator", "Claude (Anthropic) - collaborateur de programmation en bin\xc3""\xb4""me" },
@@ -3097,7 +3119,6 @@ inline const TrEntry kFrCatalogue[] = {
     { "Total area (%d faces): %s", "Aire totale (%d faces) : %s" },
     { "Total length (%d edges): %s", "Longueur totale (%d ar\xc3""\xaa""tes) : %s" },
     { "Total width: %s", "Largeur totale : %s" },
-    { "Trackpad mode (left-drag = orbit, Shift+left = pan)", "Mode pav\xc3""\xa9"" tactile (glisser avec le bouton gauche = orbiter, Shift+gauche = panoramique)" },
     { "Translation: (%.3f, %.3f, %.3f)", "Translation : (%.3f, %.3f, %.3f)" },
     { "Transmission: %.2f", "Transmission : %.2f" },
     { "Trim a sketch segment at the nearest intersections.", "Ajuster un segment de l'esquisse aux intersections les plus proches." },
@@ -3598,7 +3619,7 @@ inline const TrEntry kFrCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Ferme cette bo\xc3""\xae""te de dialogue. Chaque plan conserve ce que vous y avez plac\xc3""\xa9"" (ou non) - res\xc3""\xa9""lectionnez un plan \xc3""\xa0"" tout moment pour l'ajuster davantage." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Annule toute cette configuration - supprime les 3 plans et esquisses, et r\xc3""\xa9""affiche le maillage. Comme Ctrl+Z juste apr\xc3""\xa8""s avoir ex\xc3""\xa9""cut\xc3""\xa9"" Configurer les plans de calque." },
 };
-inline constexpr int kFrCount = 1192;
+inline constexpr int kFrCount = 1199;
 
 // --- German ---
 inline const TrEntry kDeCatalogue[] = {
@@ -3878,7 +3899,16 @@ inline const TrEntry kDeCatalogue[] = {
     { "Classic: the traditional docked panels and menu bar. Modern: a top app bar, tool rail and side panel. im-touch: a near-zero-chrome full-screen viewport with floating controls only. Switches immediately; each layout keeps its own arrangement.", "Klassisch: die gewohnten angedockten Bedienfelder und die Men\xc3""\xbc""leiste. Modern: obere Leiste, Werkzeugschiene und Seitenpanel. im-touch: nahezu rahmenloses Vollbild mit ausschlie\xc3""\x9f""lich schwebenden Bedienelementen. Wirkt sofort; jedes Layout beh\xc3""\xa4""lt seine eigene Anordnung." },
     { "Settings persist across launches.", "Einstellungen bleiben \xc3""\xbc""ber Neustarts erhalten." },
     { "Lighting controls how evenly the model is lit.", "Die Beleuchtung bestimmt, wie gleichm\xc3""\xa4""\xc3""\x9f""ig das Modell ausgeleuchtet wird." },
-    { "Orbit/Pan buttons take effect on Apply.", "Orbit-/Schwenk-Tasten wirken nach \xc3""\x9c""bernehmen." },
+    { "Pick the navigation of the CAD tool your hands already know, or set each drag yourself. The scroll wheel always zooms.", "W\xc3""\xa4""hlen Sie die Navigation des CAD-Programms, das Sie bereits kennen, oder legen Sie jedes Ziehen selbst fest. Das Mausrad zoomt immer." },
+    { "Control scheme", "Steuerungsschema" },
+    { "None", "Keine" },
+    { "No modifier", "Ohne Zusatztaste" },
+    { "Pan (alt)", "Schwenken (alt.)" },
+    { "Drag zoom", "Zoom durch Ziehen" },
+    { "Invert drag zoom (drag down zooms in)", "Zoom durch Ziehen umkehren (nach unten ziehen vergr\xc3""\xb6""\xc3""\x9f""ert)" },
+    { "Invert scroll-wheel zoom", "Mausrad-Zoom umkehren" },
+    { "Two drags share the same button and modifiers; only one of them will work.", "Zwei Ziehaktionen nutzen dieselbe Taste und Zusatztasten; nur eine davon funktioniert." },
+    { "Mouse bindings take effect on Apply.", "Maussteuerung wirkt nach \xc3""\x9c""bernehmen." },
     { "View-only: bodies are not modified.", "Nur Ansicht: K\xc3""\xb6""rper werden nicht ver\xc3""\xa4""ndert." },
     { "Labels are user-Z-up: Z is the floor-up axis.", "Beschriftungen mit Z nach oben: Z ist die Hochachse." },
     { "Computed on Apply - may take a few seconds.", "Wird beim \xc3""\x9c""bernehmen berechnet - kann einige Sekunden dauern." },
@@ -3990,7 +4020,6 @@ inline const TrEntry kDeCatalogue[] = {
     { "Buy us a Coffee", "Spendiere uns einen Kaffee" },
     { "Cancel the action and discard its preview", "Aktion abbrechen und Vorschau verwerfen" },
     { "Centre: %s", "Mitte: %s" },
-    { "Choose which mouse button orbits and which pans. Zoom is always the scroll wheel.", "W\xc3""\xa4""hlen Sie, welche Maustaste die Ansicht dreht und welche verschiebt. Der Zoom erfolgt immer \xc3""\xbc""ber das Mausrad." },
     { "Choose your workspace", "W\xc3""\xa4""hlen Sie Ihren Arbeitsbereich" },
     { "Chord & Radius scale the arc (sweep kept); Sweep changes the angle. Press Enter to apply.", "Sehne und Radius skalieren den Bogen (Winkel bleibt erhalten); Winkel \xc3""\xa4""ndert den \xc3""\x96""ffnungswinkel. Enter dr\xc3""\xbc""cken zum \xc3""\x9c""bernehmen." },
     { "Claude (Anthropic) - pair-coding collaborator", "Claude (Anthropic) - Pair-Programming-Partner" },
@@ -4294,7 +4323,6 @@ inline const TrEntry kDeCatalogue[] = {
     { "Total area (%d faces): %s", "Gesamtfl\xc3""\xa4""che (%d Fl\xc3""\xa4""chen): %s" },
     { "Total length (%d edges): %s", "Gesamtl\xc3""\xa4""nge (%d Kanten): %s" },
     { "Total width: %s", "Gesamtbreite: %s" },
-    { "Trackpad mode (left-drag = orbit, Shift+left = pan)", "Trackpad-Modus (Ziehen mit links = Orbit, Shift+links = Schwenken)" },
     { "Translation: (%.3f, %.3f, %.3f)", "Verschiebung: (%.3f, %.3f, %.3f)" },
     { "Transmission: %.2f", "Transmission: %.2f" },
     { "Trim a sketch segment at the nearest intersections.", "Ein Skizzensegment an den n\xc3""\xa4""chstgelegenen Schnittpunkten trimmen." },
@@ -4795,7 +4823,7 @@ inline const TrEntry kDeCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Schlie\xc3""\x9f""t diesen Dialog. Jede Ebene beh\xc3""\xa4""lt, was Sie platziert haben (oder nicht) - eine Ebene jederzeit erneut ausw\xc3""\xa4""hlen, um sie weiter anzupassen." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Macht diese gesamte Einrichtung r\xc3""\xbc""ckg\xc3""\xa4""ngig - entfernt alle 3 Ebenen und Skizzen und zeigt das Netz wieder an. Wie Strg+Z direkt nach dem Ausf\xc3""\xbc""hren von Trace-Ebenen einrichten." },
 };
-inline constexpr int kDeCount = 1192;
+inline constexpr int kDeCount = 1199;
 
 // --- Italian ---
 inline const TrEntry kItCatalogue[] = {
@@ -5075,7 +5103,16 @@ inline const TrEntry kItCatalogue[] = {
     { "Classic: the traditional docked panels and menu bar. Modern: a top app bar, tool rail and side panel. im-touch: a near-zero-chrome full-screen viewport with floating controls only. Switches immediately; each layout keeps its own arrangement.", "Classico: i pannelli agganciati e la barra dei menu tradizionali. Moderno: barra superiore, barra strumenti e pannello laterale. im-touch: viewport a schermo intero quasi senza cornice, con soli controlli flottanti. Cambia subito; ogni layout mantiene la propria disposizione." },
     { "Settings persist across launches.", "Le impostazioni vengono mantenute tra gli avvii." },
     { "Lighting controls how evenly the model is lit.", "L'illuminazione controlla l'uniformit\xc3""\xa0"" con cui il modello \xc3""\xa8"" illuminato." },
-    { "Orbit/Pan buttons take effect on Apply.", "I pulsanti di orbita/pan hanno effetto con Applica." },
+    { "Pick the navigation of the CAD tool your hands already know, or set each drag yourself. The scroll wheel always zooms.", "Scegli la navigazione del CAD che conosci gi\xc3""\xa0"" o imposta tu ogni trascinamento. La rotellina esegue sempre lo zoom." },
+    { "Control scheme", "Schema di controllo" },
+    { "None", "Nessuno" },
+    { "No modifier", "Nessun modificatore" },
+    { "Pan (alt)", "Panoramica (alt.)" },
+    { "Drag zoom", "Zoom trascinando" },
+    { "Invert drag zoom (drag down zooms in)", "Inverti zoom trascinando (trascinare in basso ingrandisce)" },
+    { "Invert scroll-wheel zoom", "Inverti zoom della rotellina" },
+    { "Two drags share the same button and modifiers; only one of them will work.", "Due trascinamenti usano lo stesso pulsante e modificatori; ne funzioner\xc3""\xa0"" solo uno." },
+    { "Mouse bindings take effect on Apply.", "I comandi del mouse hanno effetto con Applica." },
     { "View-only: bodies are not modified.", "Sola visualizzazione: i corpi non vengono modificati." },
     { "Labels are user-Z-up: Z is the floor-up axis.", "Le etichette usano Z verso l'alto: Z \xc3""\xa8"" l'asse verticale." },
     { "Computed on Apply - may take a few seconds.", "Calcolato all'applicazione - pu\xc3""\xb2"" richiedere alcuni secondi." },
@@ -5187,7 +5224,6 @@ inline const TrEntry kItCatalogue[] = {
     { "Buy us a Coffee", "Offrici un caff\xc3""\xa8""" },
     { "Cancel the action and discard its preview", "Annulla l'azione e scarta l'anteprima" },
     { "Centre: %s", "Centro: %s" },
-    { "Choose which mouse button orbits and which pans. Zoom is always the scroll wheel.", "Scegli quale pulsante del mouse orbita e quale esegue la panoramica. Lo zoom \xc3""\xa8"" sempre la rotellina." },
     { "Choose your workspace", "Scegli il tuo spazio di lavoro" },
     { "Chord & Radius scale the arc (sweep kept); Sweep changes the angle. Press Enter to apply.", "Corda e Raggio scalano l'arco (l'angolo di apertura resta invariato); Angolo cambia l'apertura. Premi Invio per applicare." },
     { "Claude (Anthropic) - pair-coding collaborator", "Claude (Anthropic) - collaboratore di programmazione in coppia" },
@@ -5491,7 +5527,6 @@ inline const TrEntry kItCatalogue[] = {
     { "Total area (%d faces): %s", "Area totale (%d facce): %s" },
     { "Total length (%d edges): %s", "Lunghezza totale (%d spigoli): %s" },
     { "Total width: %s", "Larghezza totale: %s" },
-    { "Trackpad mode (left-drag = orbit, Shift+left = pan)", "Modalit\xc3""\xa0"" trackpad (trascina con il sinistro = orbita, Shift+sinistro = panoramica)" },
     { "Translation: (%.3f, %.3f, %.3f)", "Traslazione: (%.3f, %.3f, %.3f)" },
     { "Transmission: %.2f", "Trasmissione: %.2f" },
     { "Trim a sketch segment at the nearest intersections.", "Taglia un segmento dello schizzo alle intersezioni pi\xc3""\xb9"" vicine." },
@@ -5992,6 +6027,6 @@ inline const TrEntry kItCatalogue[] = {
     { "Closes this dialog. Every plane keeps whatever you placed (or didn't) - re-select a plane any time to adjust it further.", "Chiude questa finestra di dialogo. Ogni piano mantiene ci\xc3""\xb2"" che hai posizionato (o meno) - riseleziona un piano in qualsiasi momento per modificarlo ulteriormente." },
     { "Undoes this whole setup - removes all 3 planes and sketches, re-shows the mesh. Same as Ctrl+Z right after running Set Up Tracing Planes.", "Annulla tutta questa configurazione - rimuove tutti e 3 i piani e gli schizzi, e mostra di nuovo la mesh. Come Ctrl+Z subito dopo aver eseguito Configura piani di tracciamento." },
 };
-inline constexpr int kItCount = 1192;
+inline constexpr int kItCount = 1199;
 
 } // namespace materializr

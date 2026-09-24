@@ -1,5 +1,6 @@
 #pragma once
 #include "../platform_defs.h"
+#include "../ui/NavScheme.h"
 #include <string>
 #include <vector>
 
@@ -67,16 +68,19 @@ struct AppSettings {
     float touchRightW       = 300.0f;
     // Shell tool-rail width, same convention (edge-tab drag).
     float touchRailW        = 92.0f;
+    // Camera navigation bindings (orbit / pan / drag-zoom chords); see
+    // ui/NavScheme.h for the presets. Touch-first default on mobile: trackpad
+    // (one-finger drag = orbit, two-finger pan/zoom). Just the first-run
+    // default - Settings can rebind it, and the choice persists.
+    NavScheme nav           = defaultNavScheme();
+    bool invertWheelZoom    = false;
+    static NavScheme defaultNavScheme() {
 #if defined(MZ_MOBILE)
-    // Touch-first default: trackpad mode (one-finger drag = orbit, two-finger
-    // pan/zoom). Just the first-run default - the Settings dialog can rebind to
-    // Middle/Right for an attached mouse or trackpad, and the choice persists.
-    int  orbitButton        = 0;    // ImGuiMouseButton: 0=Left, 1=Right, 2=Middle
-    int  panButton          = 0;
+        return navPreset(NavPreset::Trackpad);
 #else
-    int  orbitButton        = 2;    // ImGuiMouseButton: 0=Left, 1=Right, 2=Middle
-    int  panButton          = 1;
+        return navPreset(NavPreset::Materializr);
 #endif
+    }
     bool levelOrbit         = true; // turntable (level) vs free trackball orbit
     // Uniform multiplier on camera input deltas (orbit / pan / zoom). 1.0 =
     // the hard-coded baseline; below 1 calms a touchy trackpad, above 1

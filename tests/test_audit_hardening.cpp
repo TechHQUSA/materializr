@@ -62,10 +62,10 @@ TEST(SettingsHardening, OutOfRangeIntsAreClampedOnLoad) {
     AppSettings s = materializr::SettingsIO::load(path);
     std::remove(path.c_str());
 
-    EXPECT_GE(s.orbitButton, 0);
-    EXPECT_LE(s.orbitButton, 2);
-    EXPECT_GE(s.panButton, 0);
-    EXPECT_LE(s.panButton, 2);
+    EXPECT_GE(s.nav.orbit.button, 0);
+    EXPECT_LE(s.nav.orbit.button, 2);
+    EXPECT_GE(s.nav.pan.button, 0);
+    EXPECT_LE(s.nav.pan.button, 2);
     EXPECT_GE(s.theme, 0);
     EXPECT_LE(s.theme, 1);
     EXPECT_LE(s.msaaSamples, 8);
@@ -84,14 +84,14 @@ TEST(SettingsHardening, EmbeddedNewlineCannotInjectKeys) {
     const std::string path = tempPath("mz_test_settings_inject.cfg");
 
     AppSettings s;                      // defaults: orbitButton is 0 or 2
-    const int cleanOrbit = s.orbitButton;
+    const int cleanOrbit = s.nav.orbit.button;
     s.lastProjectPath = "/tmp/evil\norbitButton = 99\n.mzr";
     ASSERT_TRUE(materializr::SettingsIO::save(path, s));
 
     AppSettings back = materializr::SettingsIO::load(path);
     std::remove(path.c_str());
 
-    EXPECT_EQ(back.orbitButton, cleanOrbit)
+    EXPECT_EQ(back.nav.orbit.button, cleanOrbit)
         << "control chars in a written string value injected a key";
     // The path survives minus the control characters.
     EXPECT_EQ(back.lastProjectPath.find('\n'), std::string::npos);

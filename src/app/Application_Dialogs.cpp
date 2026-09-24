@@ -106,15 +106,6 @@
 
 namespace materializr { namespace force_link { void linkAll(); } }
 
-// Mouse-button index → display name (used by the Interactions panel).
-static const char* mouseButtonName(int b) {
-    switch (b) {
-        case 0: return "Left";
-        case 1: return "Right";
-        case 2: return "Middle";
-        default: return "?";
-    }
-}
 
 #include <imgui.h>
 #include <imgui_impl_sdl2.h>
@@ -431,34 +422,90 @@ void Application::renderSettings() {
                 // ── Navigation (camera + touch) ───────────────────────────
                 if (ImGui::BeginTabItem(materializr::tr("Navigation###Navigation"))) {
                     ImGui::SeparatorText(materializr::tr("Mouse"));
-                    ImGui::TextWrapped("%s", materializr::tr("Choose which mouse button orbits and which pans. Zoom is always the scroll wheel."));
+                    ImGui::TextWrapped("%s", materializr::tr("Pick the navigation of the CAD tool your hands already know, or set each drag yourself. The scroll wheel always zooms."));
                     ImGui::Spacing();
 
-                    const char* buttons[] = { materializr::tr("Left"), materializr::tr("Middle"),
-                                              materializr::tr("Right") };
-                    // Map button index <-> combo index (Left=0, Middle=2, Right=1 in ImGui).
-                    auto toCombo = [](int b) { return b == 0 ? 0 : (b == 2 ? 1 : 2); };
-                    auto fromCombo = [](int c) { return c == 0 ? 0 : (c == 1 ? 2 : 1); };
-
-                    // Trackpad preset: both orbit and pan on the left button (with Shift
-                    // toggling between them). Mirrors what most laptops without a middle
-                    // mouse button can reach. Editing the combos manually disables the box.
-                    bool trackpad = (m_settingsOrbitButton == 0 && m_settingsPanButton == 0);
-                    if (ImGui::Checkbox(materializr::tr("Trackpad mode (left-drag = orbit, Shift+left = pan)"),
-                                        &trackpad)) {
-                        if (trackpad) { m_settingsOrbitButton = 0; m_settingsPanButton = 0; }
-                        else          { m_settingsOrbitButton = 2; m_settingsPanButton = 1; }
+                    namespace mz = materializr;
+                    // Control scheme: a preset, or "Custom" when the rows below
+                    // match none (not stored - derived from the bindings).
+                    {
+                        const mz::NavPreset cur = mz::matchPreset(m_settingsNav);
+                        if (ImGui::BeginCombo(mz::tr("Control scheme"), mz::navPresetName(cur))) {
+                            for (int i = 0; i < mz::kNavPresetCount; ++i) {
+                                const auto p = static_cast<mz::NavPreset>(i);
+                                if (ImGui::Selectable(mz::navPresetName(p), p == cur))
+                                    m_settingsNav = mz::navPreset(p);
+                            }
+                            ImGui::EndCombo();
+                        }
                     }
 
-                    int orbitC = toCombo(m_settingsOrbitButton);
-                    if (ImGui::Combo(materializr::tr("Orbit"), &orbitC, buttons, 3)) m_settingsOrbitButton = fromCombo(orbitC);
-                    int panC = toCombo(m_settingsPanButton);
-                    if (ImGui::Combo(materializr::tr("Pan"), &panC, buttons, 3)) m_settingsPanButton = fromCombo(panC);
-
-                    if (!trackpad && (m_settingsOrbitButton == 0 || m_settingsPanButton == 0)) {
-                        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", materializr::tr("Note: Left is also used to select; assigning it here may conflict."));
+                    // One row per slot: button combo + modifier-chord combo.
+                    // Left rows only offer None/Shift: Left+Ctrl is multi-select
+                    // and Left+Alt box-select (see sanitizeNav).
+                    auto bindingRow = [&](const char* label, mz::NavBinding& b, bool optional) {
+                        ImGui::PushID(label);
+                        const char* btnNames[] = { mz::tr("None"), mz::tr("Left"),
+                                                   mz::tr("Middle"), mz::tr("Right") };
+                        // combo index: 0 None, 1 Left, 2 Middle, 3 Right
+                        auto toCombo = [](int btn) { return btn < 0 ? 0 : btn == 0 ? 1 : btn == 2 ? 2 : 3; };
+                        auto fromCombo = [](int c) { return c == 0 ? -1 : c == 1 ? 0 : c == 2 ? 2 : 1; };
+                        ImGui::TextUnformatted(label);
+                        ImGui::SameLine(110.0f * mz::uiScale());
+                        ImGui::SetNextItemWidth(110.0f * mz::uiScale());
+                        int bc = toCombo(b.button);
+                        if (ImGui::Combo("##btn", &bc, optional ? btnNames : btnNames + 1,
+                                         optional ? 4 : 3)) {
+                            b.button = fromCombo(optional ? bc : bc + 1);
+                            // The one explicit act that may drop a reserved bit.
+                            if (b.button == mz::kNavLeft) b.mods &= mz::kNavShift;
+                        }
+                        if (b.button >= 0) {
+                            ImGui::SameLine();
+                            ImGui::SetNextItemWidth(150.0f * mz::uiScale());
+                            const int maxMods = b.button == mz::kNavLeft ? 2 : 8;
+                            std::string cur = mz::navModsLabel(b.mods);
+                            if (!cur.empty()) cur.pop_back(); // trailing '+'
+                            if (cur.empty()) cur = mz::tr("No modifier");
+                            if (ImGui::BeginCombo("##mods", cur.c_str())) {
+                                for (int m = 0; m < maxMods; ++m) {
+                                    std::string l = mz::navModsLabel(m);
+                                    if (!l.empty()) l.pop_back();
+                                    if (l.empty()) l = mz::tr("No modifier");
+                                    if (ImGui::Selectable(l.c_str(), m == b.mods)) b.mods = m;
+                                }
+                                ImGui::EndCombo();
+                            }
+                        }
+                        ImGui::PopID();
+                    };
+                    bindingRow(mz::tr("Orbit"), m_settingsNav.orbit, false);
+                    bindingRow(mz::tr("Pan"), m_settingsNav.pan, false);
+                    bindingRow(mz::tr("Pan (alt)"), m_settingsNav.panAlt, true);
+                    bindingRow(mz::tr("Drag zoom"), m_settingsNav.zoom, true);
+                    if (m_settingsNav.zoom.button >= 0) {
+                        bool invertDrag = !m_settingsNav.zoomUpZoomsIn;
+                        if (ImGui::Checkbox(mz::tr("Invert drag zoom (drag down zooms in)"), &invertDrag))
+                            m_settingsNav.zoomUpZoomsIn = !invertDrag;
                     }
-                    ImGui::TextDisabled("%s", materializr::tr("Orbit/Pan buttons take effect on Apply."));
+                    ImGui::Checkbox(mz::tr("Invert scroll-wheel zoom"), &m_invertWheelZoom);
+
+                    {
+                        // Identical chords: only one of the two slots can win.
+                        const mz::NavBinding* sl[] = { &m_settingsNav.orbit, &m_settingsNav.pan,
+                                                       &m_settingsNav.panAlt, &m_settingsNav.zoom };
+                        bool dup = false;
+                        for (int i = 0; i < 4; ++i)
+                            for (int j = i + 1; j < 4; ++j)
+                                dup = dup || (sl[i]->button >= 0 && *sl[i] == *sl[j]);
+                        if (dup)
+                            ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", mz::tr("Two drags share the same button and modifiers; only one of them will work."));
+                    }
+                    if (mz::plainLeftIsCamera(m_settingsNav) &&
+                        mz::matchPreset(m_settingsNav) != mz::NavPreset::Trackpad) {
+                        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", mz::tr("Note: Left is also used to select; assigning it here may conflict."));
+                    }
+                    ImGui::TextDisabled("%s", mz::tr("Mouse bindings take effect on Apply."));
 
                     ImGui::Spacing();
                     ImGui::SeparatorText(materializr::tr("Double-click"));
@@ -703,8 +750,7 @@ void Application::renderSettings() {
 
         ImGui::Separator();
         if (ImGui::Button(materializr::tr("Apply"), materializr::uiSz(90, 0))) {
-            m_orbitButton = m_settingsOrbitButton;
-            m_panButton = m_settingsPanButton;
+            m_nav = m_settingsNav;
             changed = true;
             m_showSettings = false; // Apply commits + dismisses; matches expectation
         }
@@ -1266,7 +1312,9 @@ void Application::renderInteractionsPanel() {
     // gestures. Labels/values kept short so the panel can stay narrow. With a
     // mouse/keyboard attached, turn off touch mode for the desktop bindings.
     ImGui::SeparatorText(materializr::tr("Camera"));
-    row("Orbit", "1-finger drag");
+    // One finger is the Left button: only a plain-Left orbit binding orbits.
+    row("Orbit", m_nav.orbit == materializr::NavBinding{materializr::kNavLeft, 0}
+                     ? "1-finger drag" : "Not on 1 finger (use Trackpad scheme)");
     row("Pan", "2-finger drag");
     row("Zoom", "Pinch");
     row("Reset view", "View menu");
@@ -1283,13 +1331,14 @@ void Application::renderInteractionsPanel() {
     row("Nav lock", "Move toggle");
     row("Undo / redo", "Buttons");
     } else {
-    char orbitKeys[32], panKeys[32];
-    std::snprintf(orbitKeys, sizeof(orbitKeys), "%s-drag", mouseButtonName(m_orbitButton));
-    std::snprintf(panKeys, sizeof(panKeys), "%s-drag", mouseButtonName(m_panButton));
     ImGui::SeparatorText(materializr::tr("Camera"));
-    row("Orbit", orbitKeys);
-    row("Pan", panKeys);
-    row("Zoom", "Scroll wheel");
+    row("Orbit", materializr::navBindingLabel(m_nav.orbit).c_str());
+    row("Pan", materializr::navBindingLabel(m_nav.pan).c_str());
+    if (m_nav.panAlt.button >= 0)
+        row("Pan (alt)", materializr::navBindingLabel(m_nav.panAlt).c_str());
+    if (m_nav.zoom.button >= 0)
+        row("Zoom (drag)", materializr::navBindingLabel(m_nav.zoom).c_str());
+    row("Zoom", m_invertWheelZoom ? "Scroll wheel (inverted)" : "Scroll wheel");
     row("Reset view", "Home");
     ImGui::SeparatorText(materializr::tr("Select"));
     row("Select face", "Click");
@@ -1299,8 +1348,7 @@ void Application::renderInteractionsPanel() {
     {
         // In trackpad / left-camera mode a plain drag orbits, so box-select is
         // Alt+Drag; with the default bindings Left is free, so it's a plain drag.
-        const bool leftIsCamera = (m_orbitButton == ImGuiMouseButton_Left ||
-                                   m_panButton  == ImGuiMouseButton_Left);
+        const bool leftIsCamera = materializr::plainLeftIsCamera(m_nav);
         row("Box-select", leftIsCamera ? "Alt+Drag" : "Drag empty space");
     }
     row("Delete selected", "Del");
@@ -6698,8 +6746,7 @@ void Application::renderLandingPage() {
         break;
     case AT::OpenSettings:
         // Same staging as the File menu item: the dialog can Cancel cleanly.
-        m_settingsOrbitButton = m_orbitButton;
-        m_settingsPanButton = m_panButton;
+        m_settingsNav = m_nav;
         m_showSettings = true;
         m_settingsRaise = true;
         break;   // page stays up beneath the settings window

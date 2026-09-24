@@ -463,8 +463,7 @@ void Application::renderFileMenuItems(bool withSettings) {
         ImGui::Separator();
         if (ImGui::MenuItem(materializr::tr("Settings..."))) {
             // Stage the current bindings so the dialog can Cancel cleanly.
-            m_settingsOrbitButton = m_orbitButton;
-            m_settingsPanButton = m_panButton;
+            m_settingsNav = m_nav;
             m_showSettings = true;
             m_settingsRaise = true;
         }
@@ -702,8 +701,7 @@ void Application::renderTouchOverflowPopup() {
     }
     ImGui::Separator();
     if (ImGui::MenuItem(menuLbl(MZ_ICON_SETTINGS, "Settings..."))) {
-        m_settingsOrbitButton = m_orbitButton;
-        m_settingsPanButton   = m_panButton;
+        m_settingsNav = m_nav;
         m_showSettings = true;
     }
     ImGui::EndPopup();

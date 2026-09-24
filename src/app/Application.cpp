@@ -1986,8 +1986,8 @@ AppSettings Application::currentSettings() const {
     s.touchRightTab = m_touchRightTab;
     s.touchRightW = m_touchRightW;
     s.touchRailW = m_touchRailW;
-    s.orbitButton = m_orbitButton;
-    s.panButton = m_panButton;
+    s.nav = m_nav;
+    s.invertWheelZoom = m_invertWheelZoom;
     s.levelOrbit = m_viewport->getCamera().isLevelOrbit();
     s.mouseSensitivity = m_viewport->getCamera().getMouseSensitivity();
     s.autosaveEnabled = m_autosaveEnabled;
@@ -2090,10 +2090,9 @@ void Application::applyAppSettings(const AppSettings& s) {
     // orbits out of the box, but an attached mouse/trackpad can be rebound via the
     // Settings dialog and the choice persists - touch pan/zoom stays on two-finger
     // gestures regardless, and sketch-mode drawing still overrides orbit.
-    m_orbitButton = s.orbitButton;
-    m_panButton = s.panButton;
-    m_settingsOrbitButton = s.orbitButton;
-    m_settingsPanButton = s.panButton;
+    m_nav = s.nav;
+    m_settingsNav = s.nav;
+    m_invertWheelZoom = s.invertWheelZoom;
     m_viewport->getCamera().setLevelOrbit(s.levelOrbit);
     m_viewport->getCamera().setMouseSensitivity(s.mouseSensitivity);
     m_autosaveEnabled = s.autosaveEnabled;
@@ -2198,8 +2197,7 @@ void Application::importSettings() {
             applyAppSettings(s);
             m_aiSettings = savedAiSettings;
             m_themeManager->apply();
-            m_orbitButton = m_settingsOrbitButton; // commit staged camera buttons
-            m_panButton = m_settingsPanButton;
+            m_nav = m_settingsNav; // commit staged camera bindings
             applyRenderingSettings();
             m_meshesDirty = true; // re-tessellate at the imported quality
             saveAppSettings();

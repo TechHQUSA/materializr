@@ -110,8 +110,37 @@ void applyKv(const std::map<std::string, std::string>& kv, AppSettings& s) {
     readIntClamped(kv, "touchRightTab",  s.touchRightTab, 0, 1);
     readFloat(kv, "touchRightW",         s.touchRightW);
     readFloat(kv, "touchRailW",          s.touchRailW);
-    readIntClamped(kv, "orbitButton",    s.orbitButton, 0, 2);
-    readIntClamped(kv, "panButton",      s.panButton,   0, 2);
+    // Navigation. orbitButton/panButton are the pre-preset keys, still
+    // written so older builds keep working. The chord keys are trusted only
+    // when the shadow copies still match those two: a missing orbitMod (a
+    // pre-preset file) or a mismatch (an older build, which preserves keys it
+    // does not know, rebound the buttons since) re-derives the old behaviour.
+    {
+        int ob = s.nav.orbit.button, pb = s.nav.pan.button;
+        readIntClamped(kv, "orbitButton", ob, 0, 2);
+        readIntClamped(kv, "panButton",   pb, 0, 2);
+        int shadowO = ob, shadowP = pb;
+        readInt(kv, "navShadowOrbit", shadowO);
+        readInt(kv, "navShadowPan",   shadowP);
+        const bool anyNavKey = kv.count("orbitButton") || kv.count("panButton");
+        if (!kv.count("orbitMod") || shadowO != ob || shadowP != pb) {
+            if (anyNavKey) s.nav = legacyNavScheme(ob, pb);
+        } else {
+            NavScheme n;
+            n.orbit.button = ob;
+            n.pan.button = pb;
+            readInt(kv, "orbitMod", n.orbit.mods);
+            readInt(kv, "panMod",   n.pan.mods);
+            readIntClamped(kv, "panAltButton",   n.panAlt.button, -1, 2);
+            readInt(kv, "panAltMod",             n.panAlt.mods);
+            readIntClamped(kv, "zoomDragButton", n.zoom.button, -1, 2);
+            readInt(kv, "zoomDragMod",           n.zoom.mods);
+            readBool(kv, "zoomDragUpZoomsIn",    n.zoomUpZoomsIn);
+            s.nav = n;
+        }
+        sanitizeNav(s.nav, AppSettings::defaultNavScheme());
+    }
+    readBool(kv, "invertWheelZoom",      s.invertWheelZoom);
     readBool(kv, "levelOrbit",           s.levelOrbit);
     readFloat(kv, "mouseSensitivity",    s.mouseSensitivity);
     readBool(kv, "autosaveEnabled",      s.autosaveEnabled);
@@ -425,8 +454,18 @@ bool SettingsIO::save(const std::string& path, const AppSettings& s) {
     ofs << "touchRightTab = "       << s.touchRightTab       << "\n";
     ofs << "touchRightW = "         << s.touchRightW         << "\n";
     ofs << "touchRailW = "          << s.touchRailW          << "\n";
-    ofs << "orbitButton = "         << s.orbitButton         << "\n";
-    ofs << "panButton = "           << s.panButton           << "\n";
+    ofs << "orbitButton = "         << s.nav.orbit.button    << "\n";
+    ofs << "panButton = "           << s.nav.pan.button      << "\n";
+    ofs << "orbitMod = "            << s.nav.orbit.mods      << "\n";
+    ofs << "panMod = "              << s.nav.pan.mods        << "\n";
+    ofs << "panAltButton = "        << s.nav.panAlt.button   << "\n";
+    ofs << "panAltMod = "           << s.nav.panAlt.mods     << "\n";
+    ofs << "zoomDragButton = "      << s.nav.zoom.button     << "\n";
+    ofs << "zoomDragMod = "         << s.nav.zoom.mods       << "\n";
+    ofs << "zoomDragUpZoomsIn = "   << (s.nav.zoomUpZoomsIn ? "true" : "false") << "\n";
+    ofs << "navShadowOrbit = "      << s.nav.orbit.button    << "\n";
+    ofs << "navShadowPan = "        << s.nav.pan.button      << "\n";
+    ofs << "invertWheelZoom = "     << (s.invertWheelZoom ? "true" : "false") << "\n";
     ofs << "levelOrbit = "          << (s.levelOrbit ? "true" : "false") << "\n";
     ofs << "mouseSensitivity = "    << s.mouseSensitivity    << "\n";
     ofs << "autosaveEnabled = "     << (s.autosaveEnabled ? "true" : "false") << "\n";
@@ -542,8 +581,18 @@ bool SettingsIO::exportJson(const std::string& path, const AppSettings& s) {
     ofs << "  \"desktopUiScale\": "          << s.desktopUiScale        << ",\n";
     ofs << "  \"touchMode\": "               << (s.touchMode ? "true" : "false") << ",\n";
     ofs << "  \"uiLayout\": \""              << uiLayoutName(s.uiLayout) << "\",\n";
-    ofs << "  \"orbitButton\": "             << s.orbitButton           << ",\n";
-    ofs << "  \"panButton\": "               << s.panButton             << ",\n";
+    ofs << "  \"orbitButton\": "             << s.nav.orbit.button      << ",\n";
+    ofs << "  \"panButton\": "               << s.nav.pan.button        << ",\n";
+    ofs << "  \"orbitMod\": "                << s.nav.orbit.mods        << ",\n";
+    ofs << "  \"panMod\": "                  << s.nav.pan.mods          << ",\n";
+    ofs << "  \"panAltButton\": "            << s.nav.panAlt.button     << ",\n";
+    ofs << "  \"panAltMod\": "               << s.nav.panAlt.mods       << ",\n";
+    ofs << "  \"zoomDragButton\": "          << s.nav.zoom.button       << ",\n";
+    ofs << "  \"zoomDragMod\": "             << s.nav.zoom.mods         << ",\n";
+    ofs << "  \"zoomDragUpZoomsIn\": "       << b(s.nav.zoomUpZoomsIn)  << ",\n";
+    ofs << "  \"navShadowOrbit\": "          << s.nav.orbit.button      << ",\n";
+    ofs << "  \"navShadowPan\": "            << s.nav.pan.button        << ",\n";
+    ofs << "  \"invertWheelZoom\": "         << b(s.invertWheelZoom)    << ",\n";
     ofs << "  \"levelOrbit\": "              << b(s.levelOrbit)         << ",\n";
     ofs << "  \"mouseSensitivity\": "        << s.mouseSensitivity      << ",\n";
     ofs << "  \"autosaveEnabled\": "         << b(s.autosaveEnabled)    << ",\n";

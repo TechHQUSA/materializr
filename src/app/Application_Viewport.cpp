@@ -3525,6 +3525,12 @@ void Application::renderViewport() {
         }
         if (viewportHovered) {
             ImGuiIO& io = ImGui::GetIO();
+            // PHYSICAL modifiers for navigation, captured before CtrlForce
+            // below fakes Ctrl: the touch Multi-Select toggle must never turn
+            // a Blender/SolidWorks/Onshape middle- or right-drag into another
+            // camera action.
+            const bool navShift = io.KeyShift, navCtrl = io.KeyCtrl, navAlt = io.KeyAlt;
+            const int navHeld = materializr::navMods(navShift, navCtrl, navAlt);
             // Multi-select toggle = the touch stand-in for holding Ctrl. Force
             // io.KeyCtrl on for this hovered-viewport scope so every selection
             // path below treats taps as additive; restored automatically on exit
@@ -3583,11 +3589,12 @@ void Application::renderViewport() {
                         if (t > 0.0f) focus = rayO + rayD * t;
                     }
                 }
-                cam.zoomToward(focus, io.MouseWheel);
+                cam.zoomToward(focus, m_invertWheelZoom ? -io.MouseWheel : io.MouseWheel);
             }
-            // Camera drag uses the configurable bindings (File > Settings). The
-            // orbit button pans instead when Shift is held; a distinct pan button
-            // always pans.
+            // Camera drag uses the configurable NavScheme (File > Settings >
+            // Navigation): a button + modifier chord each for orbit, pan, an
+            // alternate pan and drag-zoom (the default keeps Shift + the orbit
+            // button as a pan).
             //
             // In TRACKPAD mode both orbit and pan are bound to the LEFT button -
             // the same button the gizmo and picker use. Without suppression, a
@@ -3629,10 +3636,9 @@ void Application::renderViewport() {
             // Shift means nothing to the sketch tools or the viewport picker
             // (multi-select is Ctrl), so swallowing it costs nothing. Touch
             // pans with two fingers and has no Shift to hold.
+            // Generalised: any modified Left chord the scheme navigates with.
             const bool shiftPanGesture =
-                !materializr::touchMode() && io.KeyShift &&
-                (m_orbitButton == ImGuiMouseButton_Left ||
-                 m_panButton   == ImGuiMouseButton_Left);
+                !materializr::touchMode() && materializr::leftChordIsCamera(m_nav, navHeld);
             // A primary drag should drive the ACTIVE TOOL, not the camera, while a
             // tool owns it. In sketch mode that's the rubber-band; during an
             // interactive op it's the op's arrow/handle (push/pull, extrude, edge
@@ -3655,8 +3661,7 @@ void Application::renderViewport() {
                 // driving the op (the bug). With the default bindings (orbit=middle,
                 // pan=right) Left is already free for the op, so we change nothing
                 // and middle/right stay live for orbit/pan DURING the op.
-                const bool leftIsCamera = (m_orbitButton == ImGuiMouseButton_Left ||
-                                           m_panButton  == ImGuiMouseButton_Left);
+                const bool leftIsCamera = materializr::plainLeftIsCamera(m_nav);
                 // ...EXCEPT keep Shift+Left-drag free for panning. In trackpad
                 // mode (orbit+pan both Left) Shift+drag is the pan gesture, but
                 // a sketch/op claimed Left entirely, so there was no way to pan
@@ -3686,7 +3691,7 @@ void Application::renderViewport() {
                 // (trackpad / left-orbit mode) - Alt is otherwise unused, and Shift
                 // is already pan. Don't let it orbit; the box-select code below
                 // claims the drag. Only in the bare 3D view (no sketch/op running).
-                if (leftIsCamera && io.KeyAlt && !m_inSketchMode && !m_extrudeCtl.active() &&
+                if (leftIsCamera && navAlt && !m_inSketchMode && !m_extrudeCtl.active() &&
                     !m_ppCtl.active() && !m_edgeCtl.active() && !m_gizmoDragging)
                     suppressCamDrag = true;
             }
@@ -3699,13 +3704,25 @@ void Application::renderViewport() {
             // frame instead - the same cached pick cursor-zoom reuses - so the
             // point you grab moves with the cursor. No fresh hit (empty space)
             // → -1 → Camera falls back to the target distance. The anchor is
-            // captured ONCE per button-hold: picking pauses during camera drags,
+            // captured ONCE per pan gesture: picking pauses during camera drags,
             // and mid-drag the grabbed content stays at the same depth anyway
             // (pan is a screen-parallel translation).
-            if (!ImGui::IsMouseDown(m_orbitButton) &&
-                !ImGui::IsMouseDown(m_panButton))
-                m_panAnchorHeld = false;
-            if (!ImGui::IsMouseDown(m_orbitButton)) m_orbitAnchorHeld = false;
+            // What each bound button's drag does this frame under the held
+            // chord (NavScheme: presets for Fusion / Onshape / Blender / ...).
+            // Each button is resolved once, whichever slots share it.
+            materializr::NavAction navDrag[3] = {};
+            for (int btn = 0; btn < 3; ++btn)
+                if (materializr::usesButton(m_nav, btn) && ImGui::IsMouseDragging(btn))
+                    navDrag[btn] = materializr::resolveNavDrag(m_nav, btn, navShift,
+                                                               navCtrl, navAlt);
+            auto navDoing = [&](materializr::NavAction a) {
+                return navDrag[0] == a || navDrag[1] == a || navDrag[2] == a;
+            };
+            // Anchors are per gesture: a frame with no pan (orbit) resets it,
+            // so a pan that ends while another camera button stays held
+            // re-anchors the next one.
+            if (!navDoing(materializr::NavAction::Pan)) m_panAnchorHeld = false;
+            if (!navDoing(materializr::NavAction::Orbit)) m_orbitAnchorHeld = false;
             auto anchoredPan = [&](float dx, float dy) {
                 if (!m_panAnchorHeld) {
                     m_panAnchorHeld = true;
@@ -3717,63 +3734,62 @@ void Application::renderViewport() {
                 }
                 cam.pan(dx, dy);
             };
-            if (!suppressCamDrag && ImGui::IsMouseDragging(m_orbitButton)) {
-                ImVec2 delta = io.MouseDelta;
-                if (io.KeyShift) anchoredPan(delta.x, delta.y);
-                else {
-                    // Re-anchor the orbit pivot onto the geometry near the VIEW
-                    // CENTRE, once per gesture, so the orbit spins around the
-                    // object instead of a point that drifted behind it. Moving
-                    // the target is seamless (a tiny mouse delta preserves the
-                    // camera position; only the pivot relocates). Desktop only;
-                    // a total miss (nothing near centre) leaves the target as-is.
-                    if (!m_orbitAnchorHeld) {
-                        m_orbitAnchorHeld = true;
-                        if (!materializr::touchMode() && m_picker && m_document) {
-                            auto pk = [&](float sx, float sy, glm::vec3& out) -> bool {
-                                try {
-                                    auto r = m_picker->pick(sx, sy, contentSize.x,
-                                                            contentSize.y, cam, *m_document);
-                                    if (r.hit) { out = r.hitPoint; return true; }
-                                } catch (...) {}
-                                return false;
-                            };
-                            const float cx = contentSize.x * 0.5f;
-                            const float cy = contentSize.y * 0.5f;
-                            glm::vec3 pivot;
-                            bool got = pk(cx, cy, pivot); // dead-centre wins outright
-                            if (!got) {
-                                // Centre is over a gap: sample expanding rings and
-                                // AVERAGE the first ring that hits. One part flanking
-                                // the centre → pivot leans to it (nearest); two parts
-                                // flanking a gap → pivot lands between them (the
-                                // middle-ground blend).
-                                const float radii[] = {40.0f, 85.0f, 150.0f};
-                                for (float rad : radii) {
-                                    glm::vec3 sum(0.0f); int n = 0;
-                                    for (int a = 0; a < 8; ++a) {
-                                        float ang = 6.2831853f * a / 8.0f;
-                                        glm::vec3 h;
-                                        if (pk(cx + rad * std::cos(ang),
-                                               cy + rad * std::sin(ang), h)) {
-                                            sum += h; ++n;
-                                        }
+            auto doOrbit = [&](ImVec2 delta) {
+                // Re-anchor the orbit pivot onto the geometry near the VIEW
+                // CENTRE, once per gesture, so the orbit spins around the
+                // object instead of a point that drifted behind it. Moving
+                // the target is seamless (a tiny mouse delta preserves the
+                // camera position; only the pivot relocates). Desktop only;
+                // a total miss (nothing near centre) leaves the target as-is.
+                if (!m_orbitAnchorHeld) {
+                    m_orbitAnchorHeld = true;
+                    if (!materializr::touchMode() && m_picker && m_document) {
+                        auto pk = [&](float sx, float sy, glm::vec3& out) -> bool {
+                            try {
+                                auto r = m_picker->pick(sx, sy, contentSize.x,
+                                                        contentSize.y, cam, *m_document);
+                                if (r.hit) { out = r.hitPoint; return true; }
+                            } catch (...) {}
+                            return false;
+                        };
+                        const float cx = contentSize.x * 0.5f;
+                        const float cy = contentSize.y * 0.5f;
+                        glm::vec3 pivot;
+                        bool got = pk(cx, cy, pivot); // dead-centre wins outright
+                        if (!got) {
+                            // Centre is over a gap: sample expanding rings and
+                            // AVERAGE the first ring that hits. One part flanking
+                            // the centre → pivot leans to it (nearest); two parts
+                            // flanking a gap → pivot lands between them (the
+                            // middle-ground blend).
+                            const float radii[] = {40.0f, 85.0f, 150.0f};
+                            for (float rad : radii) {
+                                glm::vec3 sum(0.0f); int n = 0;
+                                for (int a = 0; a < 8; ++a) {
+                                    float ang = 6.2831853f * a / 8.0f;
+                                    glm::vec3 h;
+                                    if (pk(cx + rad * std::cos(ang),
+                                           cy + rad * std::sin(ang), h)) {
+                                        sum += h; ++n;
                                     }
-                                    if (n > 0) { pivot = sum / float(n); got = true; break; }
                                 }
+                                if (n > 0) { pivot = sum / float(n); got = true; break; }
                             }
-                            if (got) cam.setTarget(pivot);
                         }
+                        if (got) cam.setTarget(pivot);
                     }
-                    // Touch orbit honours the user's sensitivity slider; desktop
-                    // mouse orbit is unscaled (factor 1).
-                    const float os = materializr::touchMode() ? m_touchOrbitSens : 1.0f;
-                    cam.orbit(delta.x * os, delta.y * os);
                 }
-            }
-            if (!suppressCamDrag && m_panButton != m_orbitButton &&
-                ImGui::IsMouseDragging(m_panButton)) {
-                anchoredPan(io.MouseDelta.x, io.MouseDelta.y);
+                // Touch orbit honours the user's sensitivity slider; desktop
+                // mouse orbit is unscaled (factor 1).
+                const float os = materializr::touchMode() ? m_touchOrbitSens : 1.0f;
+                cam.orbit(delta.x * os, delta.y * os);
+            };
+            if (!suppressCamDrag) {
+                const ImVec2 delta = io.MouseDelta;
+                if (navDoing(materializr::NavAction::Orbit)) doOrbit(delta);
+                if (navDoing(materializr::NavAction::Pan)) anchoredPan(delta.x, delta.y);
+                if (navDoing(materializr::NavAction::Zoom))  // 20 px = one wheel notch
+                    cam.zoom((m_nav.zoomUpZoomsIn ? -delta.y : delta.y) / 20.0f);
             }
 
             if (materializr::touchMode() && m_window) {
@@ -3831,8 +3847,9 @@ void Application::renderViewport() {
             // the drag (once IsMouseDragging crosses its threshold). Outside sketch
             // mode suppressCamDrag == gizmoOwnsDrag, so this changes nothing there.
             bool camDragging = !gizmoOwnsDrag && !suppressCamDrag &&
-                (ImGui::IsMouseDragging(m_orbitButton) ||
-                 (m_panButton != m_orbitButton && ImGui::IsMouseDragging(m_panButton)));
+                (navDoing(materializr::NavAction::Orbit) ||
+                 navDoing(materializr::NavAction::Pan) ||
+                 navDoing(materializr::NavAction::Zoom));
 
             // Pattern axis-origin picker. While the user is picking the
             // axis origin in the radial-pattern popup, we project the mouse
@@ -3984,9 +4001,8 @@ void Application::renderViewport() {
                 // can only be worked click-move-click (Push/Pull's sticky
                 // drag). Never on touch - a tap would toggle sticky on AND
                 // feed the direct drag, doubling the distance.
-                vp.trackpadInput = (m_orbitButton == ImGuiMouseButton_Left &&
-                                    m_panButton   == ImGuiMouseButton_Left) &&
-                                   !materializr::touchMode();
+                vp.trackpadInput =
+                    materializr::trackpadStickyDrag(m_nav, materializr::touchMode());
                 vp.uiCaptured = io.WantCaptureMouse;
                 {
                     // Cursor pick ray + camera frame (Move Face's ring
@@ -5357,9 +5373,7 @@ void Application::renderViewport() {
                                 !projecting &&
                                 // Normally box-select needs Left free of the camera;
                                 // in trackpad / left-camera mode, Alt+Left frees it.
-                                ((m_orbitButton != ImGuiMouseButton_Left &&
-                                  m_panButton  != ImGuiMouseButton_Left) ||
-                                 io.KeyAlt);
+                                (!materializr::plainLeftIsCamera(m_nav) || navAlt);
                             if (boxEligible && m_boxSelect) {
                                 ImVec2 mp = ImGui::GetMousePos();
                                 ImVec2 wp = ImGui::GetItemRectMin();

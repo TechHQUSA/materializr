@@ -857,6 +857,14 @@ add_executable(test_ai_settings test_ai_settings.cpp
 target_link_libraries(test_ai_settings PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_ai_settings COMMAND test_ai_settings)
 
+# test_nav_scheme - viewport navigation presets (Fusion / Onshape / Blender /
+# SolidWorks / trackpad), chord resolution, and settings migration. Settings.cpp
+# is compiled in directly, as test_settings_sessions does.
+add_executable(test_nav_scheme test_nav_scheme.cpp
+    ${CMAKE_SOURCE_DIR}/src/io/Settings.cpp)
+target_link_libraries(test_nav_scheme PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_nav_scheme COMMAND test_nav_scheme)
+
 add_executable(test_ai_tool_schema test_ai_tool_schema.cpp
     TestSignalInit.cpp)
 target_link_libraries(test_ai_tool_schema PRIVATE materializr_core gtest gtest_main)
