@@ -453,7 +453,9 @@ void Application::renderSettings() {
                         ImGui::TextUnformatted(label);
                         ImGui::SameLine(110.0f * mz::uiScale());
                         ImGui::SetNextItemWidth(110.0f * mz::uiScale());
-                        int bc = toCombo(b.button);
+                        // Required slots drop the "None" entry, so their combo
+                        // index is one lower than the 4-item index space.
+                        int bc = toCombo(b.button) - (optional ? 0 : 1);
                         if (ImGui::Combo("##btn", &bc, optional ? btnNames : btnNames + 1,
                                          optional ? 4 : 3)) {
                             b.button = fromCombo(optional ? bc : bc + 1);
