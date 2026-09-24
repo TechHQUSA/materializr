@@ -2975,18 +2975,40 @@ void Application::renderPatchPanel() {
     ImGui::Separator();
     if (auto* op = static_cast<PatchOp*>(m_patchPreview.op())) {
         if (m_patchPreview.applied()) {
-            ImGui::TextDisabled(materializr::tr("Gap %.4f mm  -  tangency %.2f deg"),
-                                op->g0Error(),
-                                op->g1Error() * 180.0 / 3.14159265358979323846);
+            const ImVec4 amber(1.0f, 0.7f, 0.2f, 1.0f);
+            const double deg = 180.0 / 3.14159265358979323846;
+            // Only show tangency/curvature errors that describe real
+            // constraints: a Position request, a position-only fallback, or a
+            // ring with no supported edge would otherwise print a
+            // perfect-looking 0.
+            if (!op->continuityMeasured())
+                ImGui::TextDisabled(materializr::tr("Gap %.4f mm"), op->g0Error());
+            else if (op->continuity() == PatchOp::Continuity::Curvature)
+                ImGui::TextDisabled(materializr::tr("Gap %.4f mm  -  tangency %.2f deg  -  curvature %.4f"),
+                                    op->g0Error(), op->g1Error() * deg, op->g2Error());
+            else
+                ImGui::TextDisabled(materializr::tr("Gap %.4f mm  -  tangency %.2f deg"),
+                                    op->g0Error(), op->g1Error() * deg);
             if (op->healedIntoBody())
                 ImGui::TextDisabled("%s", materializr::tr("Sewn into the body."));
+            if (op->fellBackToPosition())
+                ImGui::TextColored(amber, "%s",
+                                   materializr::tr("No surface meeting the requested continuity was\nfound; the hole is filled, held in position only."));
             if (op->unsupportedEdgeCount() > 0)
-                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f),
+                ImGui::TextColored(amber,
                                    materializr::tr("%d edge(s) have no neighbouring face, so\nthey only hold position."),
                                    op->unsupportedEdgeCount());
-            else if (!op->continuityAchieved())
-                ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s",
-                                   materializr::tr("No tangent surface exists here - the faces\naround the opening stand square to it.\nThe hole is filled, held in position only."));
+            if (op->unresolvedEdgeCount() > 0)
+                ImGui::TextColored(amber,
+                                   materializr::tr("%d edge(s) border two faces leaning alike, so\nthey only hold position. Pick a face to blend into."),
+                                   op->unresolvedEdgeCount());
+            if (op->ambiguousEdgeCount() > 0)
+                ImGui::TextColored(amber,
+                                   materializr::tr("%d edge(s) border two faces; the flatter one was\nfollowed. Pick a face to blend into the other."),
+                                   op->ambiguousEdgeCount());
+            if (!op->supportedContinuityMet() && !op->fellBackToPosition())
+                ImGui::TextColored(amber, "%s",
+                                   materializr::tr("The requested continuity was not met around the whole\nboundary; the error is shown above. Possible causes:\nfaces standing square to the opening, or corners\nwhere two faces meet."));
         } else {
             ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s",
                                materializr::tr("No surface fits these edges."));

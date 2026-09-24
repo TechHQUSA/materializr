@@ -19,6 +19,7 @@
 #include "core/History.h"
 #include "modeling/PatchOp.h"
 
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepGProp.hxx>
@@ -159,6 +160,8 @@ TEST(Patch, TangencyDomesTheCapOnALeaningWall) {
         outAchieved = op.continuityAchieved();
         EXPECT_EQ(op.unsupportedEdgeCount(), 0)
             << "the rim sits on the conical wall, so it has a support to blend into";
+        EXPECT_EQ(op.ambiguousEdgeCount(), 0) << "one face on the rim: nothing to choose";
+        EXPECT_EQ(op.unresolvedEdgeCount(), 0);
         return ok;
     };
 
@@ -481,6 +484,8 @@ struct CapResult {
     double g1 = 0.0;
     bool   achieved = false;
     int    unsupported = -1;
+    int    ambiguous = -1;
+    int    unresolved = -1;
 };
 
 CapResult tangentCap(bool flangeFirst, Support pick) {
@@ -505,6 +510,8 @@ CapResult tangentCap(bool flangeFirst, Support pick) {
     r.g1 = op.g1Error();
     r.achieved = op.continuityAchieved();
     r.unsupported = op.unsupportedEdgeCount();
+    r.ambiguous = op.ambiguousEdgeCount();
+    r.unresolved = op.unresolvedEdgeCount();
     return r;
 }
 
@@ -521,6 +528,8 @@ TEST(Patch, AnExplicitSupportDecidesWhichFaceTheTangencyFollows) {
         EXPECT_TRUE(wall.achieved);
         EXPECT_LT(wall.g1, 1e-3) << "tangency error, radians";
         EXPECT_GT(wall.area, flat * 1.5) << "tangent to the leaning wall, the cap domes";
+        EXPECT_EQ(wall.ambiguous, 0) << "an explicit pick resolves the edge";
+        EXPECT_EQ(wall.unresolved, 0);
 
         const CapResult flange = tangentCap(flangeFirst, Support::Flange);
         ASSERT_TRUE(flange.ok);
@@ -529,6 +538,8 @@ TEST(Patch, AnExplicitSupportDecidesWhichFaceTheTangencyFollows) {
         EXPECT_LT(flange.g1, 1e-3);
         EXPECT_NEAR(flange.area, flat, flat * 0.02)
             << "tangent to a flange in the rim's plane, the flat disc already is";
+        EXPECT_EQ(flange.ambiguous, 0);
+        EXPECT_EQ(flange.unresolved, 0);
     }
 }
 
@@ -549,31 +560,200 @@ TEST(Patch, AnExplicitSupportThatDoesNotCarryTheEdgeIsSkipped) {
         EXPECT_TRUE(r.achieved);
         EXPECT_LT(r.g1, 1e-3);
         EXPECT_GT(r.area, flat * 1.5) << "tangent to the wall, the cap domes";
+        EXPECT_EQ(r.ambiguous, 0);
+        EXPECT_EQ(r.unresolved, 0);
     }
 }
 
-TEST(Patch, WithNoPickAnAmbiguousEdgeFollowsOneWholeSupport) {
-    // Which one is deliberately not pinned: today it is whichever face heads the
-    // edge's ancestor list (PatchOp::supportFor), so it follows the order the
-    // faces were built in. What is pinned is that the result is one of the two
-    // explicit outcomes - the tangency is neither dropped nor blended into a
-    // surface that follows neither face.
+TEST(Patch, WithNoPickAnAmbiguousEdgeFollowsTheFlatterFaceInEitherOrder) {
+    // The flange lies in the plane of the rim, the wall leans ~11 degrees off
+    // vertical: the flange is the flatter support, whichever face was sewn
+    // first. The edge is reported as ambiguous so the panel can say a choice
+    // was made for the user.
+    const double flat = M_PI * kFlangeR2 * kFlangeR2;
     for (bool flangeFirst : {false, true}) {
         SCOPED_TRACE(flangeFirst ? "flange sewn first" : "wall sewn first");
-        const CapResult wall = tangentCap(flangeFirst, Support::Wall);
-        const CapResult flange = tangentCap(flangeFirst, Support::Flange);
         const CapResult picked = tangentCap(flangeFirst, Support::Automatic);
-        ASSERT_TRUE(wall.ok);
-        ASSERT_TRUE(flange.ok);
         ASSERT_TRUE(picked.ok);
-
-        EXPECT_EQ(picked.unsupported, 0) << "an edge with two faces is supported, not bare";
+        EXPECT_EQ(picked.unsupported, 0);
+        EXPECT_EQ(picked.ambiguous, 1);
+        EXPECT_EQ(picked.unresolved, 0);
         EXPECT_TRUE(picked.achieved);
-        const bool followsWall = std::abs(picked.area - wall.area) <= wall.area * 1e-3;
-        const bool followsFlange =
-            std::abs(picked.area - flange.area) <= flange.area * 1e-3;
-        EXPECT_NE(followsWall, followsFlange)
-            << "area " << picked.area << " should match the wall cap (" << wall.area
-            << ") or the flange cap (" << flange.area << "), and only one";
+        EXPECT_NEAR(picked.area, flat, flat * 0.02);
     }
+}
+
+// Two faces leaning alike are not guessed between. The rim of the same open
+// frustum, with a mirrored cone sewn on above it (an hourglass waist): tangent
+// to the lower wall the cap domes up, tangent to the upper one it domes down,
+// and neither is flatter. Picking one by construction order is what this
+// replaced, so the edge holds position until a face is picked.
+
+namespace {
+
+struct HourglassRim {
+    TopoDS_Shape shell;
+    TopoDS_Edge  rim;
+    TopoDS_Face  upper;
+    bool         valid = false;
+};
+
+HourglassRim hourglassRim(bool upperFirst) {
+    const TopoDS_Shape lower = BRepPrimAPI_MakeCone(kFlangeR1, kFlangeR2, kFlangeH).Shape();
+    const TopoDS_Shape above = BRepPrimAPI_MakeCone(
+        gp_Ax2(gp_Pnt(0, 0, kFlangeH), gp_Dir(0, 0, 1)), kFlangeR2, kFlangeR1, kFlangeH).Shape();
+    auto isCone = [](const TopoDS_Shape& f) {
+        return BRepAdaptor_Surface(TopoDS::Face(f)).GetType() == GeomAbs_Cone;
+    };
+    std::vector<TopoDS_Shape> lowerFaces, upperFaces;
+    for (TopExp_Explorer ex(lower, TopAbs_FACE); ex.More(); ex.Next()) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(ex.Current(), g);
+        // Keep the lower cone's wall and its base; its lid is the void.
+        if (isCone(ex.Current()) || std::abs(g.CentreOfMass().Z()) < 1e-6)
+            lowerFaces.push_back(ex.Current());
+    }
+    for (TopExp_Explorer ex(above, TopAbs_FACE); ex.More(); ex.Next())
+        if (isCone(ex.Current())) upperFaces.push_back(ex.Current());
+
+    BRepBuilderAPI_Sewing sew(1e-6);
+    if (upperFirst) for (const auto& f : upperFaces) sew.Add(f);
+    for (const auto& f : lowerFaces) sew.Add(f);
+    if (!upperFirst) for (const auto& f : upperFaces) sew.Add(f);
+    sew.Perform();
+
+    HourglassRim out;
+    out.shell = sew.SewedShape();
+    TopTools_IndexedDataMapOfShapeListOfShape anc;
+    TopExp::MapShapesAndUniqueAncestors(out.shell, TopAbs_EDGE, TopAbs_FACE, anc);
+    auto onRim = [](const TopoDS_Vertex& v) {
+        const gp_Pnt p = BRep_Tool::Pnt(v);
+        return std::abs(p.Z() - kFlangeH) < 1e-6 &&
+               std::abs(std::hypot(p.X(), p.Y()) - kFlangeR2) < 1e-6;
+    };
+    int candidates = 0;
+    TopoDS_Face lowerWall;
+    for (int i = 1; i <= anc.Extent(); ++i) {
+        const TopoDS_Edge& e = TopoDS::Edge(anc.FindKey(i));
+        if (BRep_Tool::Degenerated(e)) continue;
+        TopoDS_Vertex v0, v1;
+        TopExp::Vertices(e, v0, v1);
+        if (!onRim(v0) || !onRim(v1)) continue;
+        ++candidates;
+        out.rim = e;
+        const TopTools_ListOfShape& faces = anc.FindFromIndex(i);
+        if (faces.Extent() != 2) continue;
+        for (TopTools_ListIteratorOfListOfShape it(faces); it.More(); it.Next()) {
+            GProp_GProps g;
+            BRepGProp::SurfaceProperties(it.Value(), g);
+            (g.CentreOfMass().Z() > kFlangeH ? out.upper : lowerWall) = TopoDS::Face(it.Value());
+        }
+    }
+    out.valid = candidates == 1 && !out.upper.IsNull() && !lowerWall.IsNull() &&
+                !out.upper.IsSame(lowerWall);
+    return out;
+}
+
+} // namespace
+
+TEST(Patch, EqualLeaningFacesAreNotGuessedBetween) {
+    const double flat = M_PI * kFlangeR2 * kFlangeR2;
+    for (bool upperFirst : {false, true}) {
+        SCOPED_TRACE(upperFirst ? "upper sewn first" : "lower sewn first");
+        const HourglassRim h = hourglassRim(upperFirst);
+        ASSERT_TRUE(h.valid) << "fixture: one rim edge carried by both cones";
+
+        Document doc;
+        const int id = doc.addBody(h.shell, "Hourglass");
+        PatchOp op;
+        op.setBody(id);
+        op.setEdges({h.rim});
+        op.setContinuity(PatchOp::Continuity::Tangent);
+        ASSERT_TRUE(op.execute(doc)) << "the void is still filled";
+        EXPECT_EQ(op.unresolvedEdgeCount(), 1);
+        EXPECT_EQ(op.ambiguousEdgeCount(), 0);
+        EXPECT_EQ(op.unsupportedEdgeCount(), 0) << "it has faces; it just isn't guessed";
+        EXPECT_FALSE(op.continuityAchieved());
+        EXPECT_FALSE(op.continuityMeasured()) << "no edge carried a tangency constraint";
+        EXPECT_NEAR(surfaceArea(op.patchFace()), flat, flat * 0.02) << "held in position: flat";
+
+        // One pick settles it.
+        Document doc2;
+        const HourglassRim h2 = hourglassRim(upperFirst);
+        const int id2 = doc2.addBody(h2.shell, "Hourglass");
+        PatchOp picked;
+        picked.setBody(id2);
+        picked.setEdges({h2.rim});
+        picked.setContinuity(PatchOp::Continuity::Tangent);
+        picked.setSupportFaces({h2.upper});
+        ASSERT_TRUE(picked.execute(doc2));
+        EXPECT_EQ(picked.unresolvedEdgeCount(), 0);
+        EXPECT_TRUE(picked.continuityAchieved());
+        EXPECT_GT(surfaceArea(picked.patchFace()), flat * 1.5) << "tangent to a cone, it domes";
+    }
+}
+
+// ── Reporting: only claim continuity that was actually delivered ────────────
+
+TEST(Patch, CurvatureMissedAgainstATightToleranceIsReported) {
+    // The open cone's curvature fit lands g2 ~1.8e-3 against the default 0.1.
+    // With the tolerance tightened below that, the fit is still tangent but
+    // not curvature-continuous, and must say so rather than checking G1 only.
+    Document doc;
+    const TopoDS_Shape open = shellWithFaceRemoved(
+        BRepPrimAPI_MakeCone(5.0, 3.0, 10.0).Shape(), true);
+    const int id = doc.addBody(open, "OpenCone");
+    PatchOp op;
+    op.setBody(id);
+    op.setEdges(freeEdges(open));
+    op.setContinuity(PatchOp::Continuity::Curvature);
+    PatchOp::Solver s;
+    s.tolCurv = 1e-6;
+    op.setSolver(s);
+    ASSERT_TRUE(op.execute(doc));
+
+    // Premise: a real curvature fit, tangent, that misses only on G2.
+    ASSERT_FALSE(op.fellBackToPosition());
+    ASSERT_TRUE(op.continuityMeasured());
+    ASSERT_LT(op.g1Error(), s.tolAng);
+    ASSERT_GT(op.g2Error(), s.tolCurv);
+    ASSERT_EQ(op.unsupportedEdgeCount(), 0);
+    ASSERT_EQ(op.unresolvedEdgeCount(), 0);
+
+    EXPECT_FALSE(op.supportedContinuityMet());
+    EXPECT_FALSE(op.continuityAchieved());
+}
+
+TEST(Patch, APositionOnlyFallbackIsNotReportedAsTangent) {
+    // A box missing its top and its front: the six free edges form a
+    // non-planar loop. Tangency is asked for, both tangent attempts fail and
+    // the ladder's last rung fits position only. That fit has no G1 error to
+    // report, which used to read as tangency achieved.
+    const TopoDS_Shape box = BRepPrimAPI_MakeBox(10.0, 10.0, 10.0).Shape();
+    TopoDS_Face top, front;
+    double zTop = -1e30, yFront = 1e30;
+    for (TopExp_Explorer ex(box, TopAbs_FACE); ex.More(); ex.Next()) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(ex.Current(), g);
+        if (g.CentreOfMass().Z() > zTop) { zTop = g.CentreOfMass().Z(); top = TopoDS::Face(ex.Current()); }
+        if (g.CentreOfMass().Y() < yFront) { yFront = g.CentreOfMass().Y(); front = TopoDS::Face(ex.Current()); }
+    }
+    BRepBuilderAPI_Sewing sew(1e-6);
+    for (TopExp_Explorer ex(box, TopAbs_FACE); ex.More(); ex.Next())
+        if (!ex.Current().IsSame(top) && !ex.Current().IsSame(front)) sew.Add(ex.Current());
+    sew.Perform();
+    const TopoDS_Shape open = sew.SewedShape();
+    ASSERT_EQ(freeEdges(open).size(), 6u);
+
+    Document doc;
+    const int id = doc.addBody(open, "OpenCorner");
+    PatchOp op;
+    op.setBody(id);
+    op.setEdges(freeEdges(open));
+    op.setContinuity(PatchOp::Continuity::Tangent);
+    ASSERT_TRUE(op.execute(doc)) << "the void is still filled";
+    EXPECT_TRUE(op.fellBackToPosition());
+    EXPECT_FALSE(op.continuityMeasured());
+    EXPECT_FALSE(op.supportedContinuityMet());
+    EXPECT_FALSE(op.continuityAchieved());
 }

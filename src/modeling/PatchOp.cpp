@@ -1,17 +1,28 @@
 #include "PatchOp.h"
 
+#include <BRepAdaptor_CompCurve.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepBuilderAPI_WireError.hxx>
 #include <BRepGProp.hxx>
+#include <BRepLProp_SLProps.hxx>
 #include <BRepOffsetAPI_MakeFilling.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <GCPnts_AbscissaPoint.hxx>
+#include <GCPnts_UniformAbscissa.hxx>
 #include <GProp_GProps.hxx>
+#include <Geom2d_Curve.hxx>
+#include <GeomPlate_BuildAveragePlane.hxx>
+#include <Geom_Plane.hxx>
 #include <Standard_ErrorHandler.hxx> // OCC_CATCH_SIGNALS
+#include <TColgp_HArray1OfPnt.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_ListIteratorOfListOfShape.hxx>
@@ -21,6 +32,7 @@
 #include <TopoDS_Iterator.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Wire.hxx>
+#include <gp_Pnt2d.hxx>
 #include <imgui.h>
 
 #include <algorithm>
@@ -138,6 +150,68 @@ TopoDS_Face tryPlanarFace(const std::vector<TopoDS_Edge>& edges) {
     }
 }
 
+// Normal of the average plane through the ring: the ring's edges assembled
+// into one closed wire and sampled at 64 points evenly spaced by arc length
+// along the whole wire, so how the boundary is split into edges (or
+// oriented) enters only as the phase of the samples, never their weight.
+// False when the edges don't assemble into one closed wire using every
+// edge, or the points have no plane.
+bool ringPlaneNormal(const std::vector<TopoDS_Edge>& edges, gp_Dir& out) {
+    try {
+        OCC_CATCH_SIGNALS
+        TopTools_ListOfShape list;
+        for (const TopoDS_Edge& e : edges)
+            if (!e.IsNull() && !BRep_Tool::Degenerated(e)) list.Append(e);
+        if (list.IsEmpty()) return false;
+        BRepBuilderAPI_MakeWire mw;
+        mw.Add(list);
+        // Add(list) can return a PARTIAL wire with IsDone() true when some
+        // edges don't connect; require every edge, closed.
+        if (mw.Error() != BRepBuilderAPI_WireDone) return false;
+        const TopoDS_Wire w = mw.Wire();
+        int used = 0;
+        for (TopExp_Explorer ex(w, TopAbs_EDGE); ex.More(); ex.Next()) ++used;
+        if (used != list.Extent() || !BRep_Tool::IsClosed(w)) return false;
+        const BRepAdaptor_CompCurve cc(w);
+        // 65 samples, the last dropped: on a closed wire it repeats the first.
+        GCPnts_UniformAbscissa ua(cc, 65);
+        if (!ua.IsDone() || ua.NbPoints() < 4) return false;
+        const int n = ua.NbPoints() - 1;
+        Handle(TColgp_HArray1OfPnt) arr = new TColgp_HArray1OfPnt(1, n);
+        for (int i = 1; i <= n; ++i) arr->SetValue(i, cc.Value(ua.Parameter(i)));
+        GeomPlate_BuildAveragePlane avg(arr, arr->Length(), 1e-6, 1, 1);
+        if (!avg.IsPlane()) return false;
+        out = avg.Plane()->Axis().Direction();
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+// |cos| between `f`'s normal at the arc-length midpoint of `e` and `ref`;
+// -1 when it can't be evaluated. The half-length parameter is found on the
+// edge's 3D curve; a valid edge is SameParameter, so its pcurve on `f`
+// shares that parameter.
+double flatness(const TopoDS_Face& f, const TopoDS_Edge& e, const gp_Dir& ref) {
+    try {
+        OCC_CATCH_SIGNALS
+        double a = 0, b = 0;
+        Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(e, f, a, b);
+        if (pc.IsNull() || !BRep_Tool::SameParameter(e)) return -1.0;
+        const BRepAdaptor_Curve c(e);
+        const double half = 0.5 * GCPnts_AbscissaPoint::Length(c);
+        GCPnts_AbscissaPoint mid(c, half, c.FirstParameter());
+        if (!mid.IsDone()) return -1.0;
+        const gp_Pnt2d uv = pc->Value(mid.Parameter());
+        BRepAdaptor_Surface s(f, Standard_False);  // the pcurve's own parameter space
+        BRepLProp_SLProps p(s, uv.X(), uv.Y(), 1, 1e-9);
+        if (!p.IsNormalDefined()) return -1.0;
+        return std::abs(p.Normal().Dot(ref));
+    } catch (...) {
+        return -1.0;
+    }
+}
+
 } // namespace
 
 PatchOp::PatchOp() = default;
@@ -163,21 +237,57 @@ std::vector<TopoDS_Edge> PatchOp::resolveEdges(const TopoDS_Shape& base) const {
 
 TopoDS_Face PatchOp::supportFor(
     const TopoDS_Edge& edge,
-    const TopTools_IndexedDataMapOfShapeListOfShape& ancestors) const {
+    const TopTools_IndexedDataMapOfShapeListOfShape& ancestors,
+    const gp_Dir* ringNormal, Resolve& how) const {
     // An explicitly-picked face wins: it is the user resolving the ambiguity
     // that arises whenever an edge has a face on both sides (a patch bridging
     // a notch can blend into either wall, and only they know which).
     for (const TopoDS_Face& f : m_supports)
-        if (!f.IsNull() && faceCarriesEdge(f, edge)) return f;
+        if (!f.IsNull() && faceCarriesEdge(f, edge)) {
+            how = Resolve::Explicit;
+            return f;
+        }
 
+    how = Resolve::None;
     if (!ancestors.Contains(edge)) return TopoDS_Face();
     const TopTools_ListOfShape& faces = ancestors.FindFromKey(edge);
-    // One face = a free boundary edge, which is the case this tool is for and
-    // has no ambiguity. Two or more = an interior edge; take the first rather
-    // than refusing, so blending into a notch still works without forcing the
-    // user to pick supports by hand.
     if (faces.IsEmpty()) return TopoDS_Face();
-    return TopoDS::Face(faces.First());
+    // One face = a free boundary edge, which is the case this tool is for and
+    // has no ambiguity.
+    if (faces.Extent() == 1) {
+        how = Resolve::Single;
+        return TopoDS::Face(faces.First());
+    }
+    // Two or more distinct faces (the map is built unique). Taking the first
+    // would make the answer depend on the order the faces were built in - a
+    // cap tangent to a wall domes, one tangent to a flange on the same rim
+    // stays flat. So take the face lying flatter to the opening (the least
+    // bending, and where GeomPlate honours a tangency most reliably), but only
+    // when it is flatter by a clear margin: two faces leaning alike give caps
+    // that are not equivalent (mirror images, say), and guessing between them
+    // would bring the order dependence straight back. Those, and anything that
+    // can't be measured, are left for the user to pick.
+    how = Resolve::Unresolved;
+    if (ringNormal == nullptr) return TopoDS_Face();
+    constexpr double kClearRad = 0.017453292519943295;  // 1 degree; no M_PI in core (MSVC)
+    TopoDS_Face best;
+    double bestAng = 1e30, secondAng = 1e30;
+    for (TopTools_ListIteratorOfListOfShape it(faces); it.More(); it.Next()) {
+        const TopoDS_Face cand = TopoDS::Face(it.Value());
+        const double k = flatness(cand, edge, *ringNormal);
+        if (k < 0.0) return TopoDS_Face();
+        const double ang = std::acos(std::min(1.0, k));
+        if (ang < bestAng) {
+            secondAng = bestAng;
+            bestAng = ang;
+            best = cand;
+        } else if (ang < secondAng) {
+            secondAng = ang;
+        }
+    }
+    if (secondAng - bestAng < kClearRad) return TopoDS_Face();
+    how = Resolve::Flatter;
+    return best;
 }
 
 // ── Sewing the patch back into the body ─────────────────────────────────────
@@ -240,7 +350,7 @@ TopoDS_Shape PatchOp::healInto(const TopoDS_Shape& base,
 bool PatchOp::fitOnce(const std::vector<TopoDS_Edge>& edges,
                       const TopTools_IndexedDataMapOfShapeListOfShape& ancestors,
                       GeomAbs_Shape order, const TopoDS_Face& initFace,
-                      Fit& out) const {
+                      const gp_Dir* ringNormal, Fit& out) const {
     try {
         OCC_CATCH_SIGNALS
 
@@ -251,20 +361,27 @@ bool PatchOp::fitOnce(const std::vector<TopoDS_Edge>& edges,
             m_solver.maxDeg, m_solver.maxSegments);
         if (!initFace.IsNull()) fill.LoadInitSurface(initFace);
 
-        out.unsupported = 0;
+        out.order = order;
+        out.unsupported = out.ambiguous = out.unresolved = out.constrained = 0;
         for (const TopoDS_Edge& e : edges) {
             if (e.IsNull()) continue;
             TopoDS_Face sup;
-            if (order != GeomAbs_C0) sup = supportFor(e, ancestors);
-            if (!sup.IsNull()) {
-                fill.Add(e, sup, order);
-            } else {
+            if (order != GeomAbs_C0) {
+                Resolve how = Resolve::None;
+                sup = supportFor(e, ancestors, ringNormal, how);
+                if (how == Resolve::Flatter) ++out.ambiguous;
+                if (how == Resolve::Unresolved) ++out.unresolved;
                 // No neighbour to blend with: this stretch of the boundary is
                 // held in position only. Degrading per-edge rather than failing
                 // the whole patch is deliberate - a ring where three sides touch
                 // the body and one spans open air is a normal bridging case, not
                 // an error.
-                if (order != GeomAbs_C0) ++out.unsupported;
+                if (how == Resolve::None) ++out.unsupported;
+            }
+            if (!sup.IsNull()) {
+                fill.Add(e, sup, order);
+                ++out.constrained;
+            } else {
                 fill.Add(e, GeomAbs_C0);
             }
         }
@@ -303,11 +420,16 @@ bool PatchOp::execute(Document& doc) {
         if (m_bodyId >= 0) base = doc.getBody(m_bodyId);
 
         const std::vector<TopoDS_Edge> edges = resolveEdges(base);
+        // Unique ancestors: plain MapShapesAndAncestors lists a face twice for
+        // a seam edge, which supportFor would then read as two faces.
         TopTools_IndexedDataMapOfShapeListOfShape ancestors;
         if (!base.IsNull())
-            TopExp::MapShapesAndAncestors(base, TopAbs_EDGE, TopAbs_FACE, ancestors);
+            TopExp::MapShapesAndUniqueAncestors(base, TopAbs_EDGE, TopAbs_FACE, ancestors);
 
         const GeomAbs_Shape order = occOrder(m_continuity);
+        // Reference for choosing between two faces on one edge; computed once.
+        gp_Dir ringN;
+        const gp_Dir* rn = ringPlaneNormal(edges, ringN) ? &ringN : nullptr;
 
         // Fit ladder. Each rung is a real failure mode seen on this kernel, and
         // each is tried in turn rather than reported, because the user asked for
@@ -330,11 +452,11 @@ bool PatchOp::execute(Document& doc) {
         //  4. One last cold GeomPlate position-only attempt, for a ring that
         //     isn't planar but still might have a C0 answer.
         Fit fit;
-        bool fitted = fitOnce(edges, ancestors, order, TopoDS_Face(), fit);
+        bool fitted = fitOnce(edges, ancestors, order, TopoDS_Face(), rn, fit);
         if (!fitted && order != GeomAbs_C0) {
             Fit seed;
-            if (fitOnce(edges, ancestors, GeomAbs_C0, TopoDS_Face(), seed))
-                fitted = fitOnce(edges, ancestors, order, seed.face, fit);
+            if (fitOnce(edges, ancestors, GeomAbs_C0, TopoDS_Face(), rn, seed))
+                fitted = fitOnce(edges, ancestors, order, seed.face, rn, fit);
         }
 
         bool planarShortcut = false;
@@ -343,11 +465,12 @@ bool PatchOp::execute(Document& doc) {
             if (!planar.IsNull()) {
                 fit.face = planar;
                 fit.g0 = fit.g1 = fit.g2 = 0.0;
-                fit.unsupported = 0;
+                fit.unsupported = fit.ambiguous = fit.unresolved = fit.constrained = 0;
+                fit.order = GeomAbs_C0;
                 fitted = true;
                 planarShortcut = true;
             } else if (order != GeomAbs_C0) {
-                fitted = fitOnce(edges, ancestors, GeomAbs_C0, TopoDS_Face(), fit);
+                fitted = fitOnce(edges, ancestors, GeomAbs_C0, TopoDS_Face(), rn, fit);
             }
         }
         if (!fitted) {
@@ -361,6 +484,8 @@ bool PatchOp::execute(Document& doc) {
         m_g1Error = fit.g1;
         m_g2Error = fit.g2;
         m_unsupported = fit.unsupported;
+        m_ambiguous = fit.ambiguous;
+        m_unresolved = fit.unresolved;
 
         // Whether the tangency was actually delivered, as opposed to asked for.
         //
@@ -377,14 +502,24 @@ bool PatchOp::execute(Document& doc) {
         // anything past ~6 degrees lands at 1e-5. The user is told which of
         // those they got rather than being handed a flat patch labelled tangent.
         //
-        // The planar shortcut never asked GeomPlate for tangency at all, so
-        // its zeroed-out fit.g1 would otherwise read as a perfect result -
-        // judge it on the request instead: a flat plane only ever holds
-        // position.
-        m_continuityAchieved = planarShortcut
-            ? order == GeomAbs_C0
-            : (order == GeomAbs_C0 ||
-               (fit.unsupported == 0 && fit.g1 <= std::max(m_solver.tolAng, 1e-3)));
+        // What counts is the order the WINNING attempt was built at. The planar
+        // shortcut and the last cold-C0 rung never asked for tangency, so
+        // their zero G1/G2 errors would otherwise read as a perfect result (a
+        // box with its top and front removed, tangent requested, reached rung
+        // 4 and used to report tangency achieved). A curvature request checks
+        // the G2 error too, not just G1. And the errors only mean something if
+        // at least one edge actually carried a G1/G2 constraint.
+        const bool g1ok = fit.g1 <= std::max(m_solver.tolAng, 1e-3);
+        const bool g2ok = fit.g2 <= m_solver.tolCurv;
+        const bool fitAtOrder = !planarShortcut && fit.order == order;
+        m_fellBack = order != GeomAbs_C0 && !fitAtOrder;
+        m_measured = order != GeomAbs_C0 && fitAtOrder && fit.constrained > 0;
+        m_supportedMet = order == GeomAbs_C0 ? true
+                       : !fitAtOrder         ? false
+                       : order == GeomAbs_G1 ? g1ok
+                                             : (g1ok && g2ok);
+        m_continuityAchieved = m_supportedMet &&
+            (order == GeomAbs_C0 || (fit.unsupported == 0 && fit.unresolved == 0));
 
         const TopoDS_Face patch = fit.face;
         m_patchFace = patch;

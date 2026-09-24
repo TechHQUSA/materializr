@@ -217,6 +217,7 @@ target_link_libraries(materializr_core PUBLIC
     TKG3d
     TKBRep
     TKGeomBase
+    TKGeomAlgo   # GeomPlate_BuildAveragePlane (PatchOp)
     TKTopAlgo
     TKPrim
     TKBool

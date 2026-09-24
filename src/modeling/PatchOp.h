@@ -6,6 +6,7 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
+#include <gp_Dir.hxx>
 #include <string>
 #include <vector>
 
@@ -42,9 +43,17 @@
 // SUPPORT FACES. G1/G2 are meaningless without a neighbouring surface to be
 // continuous WITH. Each boundary edge therefore needs a support face:
 //   * a face the user explicitly selected alongside the edges wins,
-//   * otherwise the edge's adjacent face on the target body is used,
-//   * an edge with no support falls back to C0 for that edge alone (the rest
-//     of the ring keeps its continuity).
+//   * otherwise the edge's adjacent face on the target body is used. When
+//     the edge has a face on both sides, the one lying flatter to the
+//     opening is taken (ambiguousEdgeCount); if the two lean within a degree
+//     of each other the edge is not guessed and holds position only until a
+//     face is picked (unresolvedEdgeCount),
+//   * an edge with no support is held in position only. Continuity is still
+//     asked for on the rest of the ring, but where neighbouring constraints
+//     meet at a corner (a bare edge against a tangent one, two walls at an
+//     angle) no surface can satisfy both, and the solver may miss it there
+//     too. continuityAchieved() and supportedContinuityMet() report what was
+//     delivered.
 //
 // RESULT. When the picked edges bound an opening in one body, the patch is
 // sewn back into it and the body becomes closed again - the void is filled in
@@ -113,10 +122,31 @@ public:
     // Edges that ended up with no support face, so their stretch of the
     // boundary is only C0 no matter what continuity was asked for.
     int unsupportedEdgeCount() const { return m_unsupported; }
-    // Did the fit actually deliver the continuity that was asked for? False
-    // means the surface is sound but only holds position - see the note on
-    // near-perpendicular supports in the .cpp. Always true for C0.
+    // Edges with a face on both sides and no explicit pick, resolved by taking
+    // the face lying flatter to the opening. Pick a support to choose the other.
+    int ambiguousEdgeCount() const { return m_ambiguous; }
+    // Edges with a face on both sides that could not be told apart (leaning
+    // within a degree of each other, or not measurable). They are held in
+    // position only until a support face is picked.
+    int unresolvedEdgeCount() const { return m_unresolved; }
+    // Did the WHOLE boundary get the continuity that was asked for? False when
+    // any edge is bare or unresolved (it holds position only) or the supported
+    // edges missed their tolerance; supportedContinuityMet() separates the two.
+    // Always true for C0.
     bool continuityAchieved() const { return m_continuityAchieved; }
+    // Was the continuity asked for delivered on the edges that had a support?
+    // Unlike continuityAchieved(), bare and unresolved edges don't count
+    // against it. Always true for C0.
+    bool supportedContinuityMet() const { return m_supportedMet; }
+    // True when tangency/curvature was asked for but the surface that came back
+    // was fitted to position only (the ladder's planar or cold-C0 rungs), so
+    // g1Error()/g2Error() were never measured and read 0.
+    bool fellBackToPosition() const { return m_fellBack; }
+    // True when g1Error()/g2Error() describe real constraints: continuity above
+    // C0 was asked for, the winning fit was built at that order, and at least
+    // one edge actually carried a G1/G2 constraint. False for Position, for a
+    // fallback, and for a ring whose every edge was bare or unresolved.
+    bool continuityMeasured() const { return m_measured; }
     const TopoDS_Face& patchFace() const { return m_patchFace; }
 
     int getBodyId() const { return m_bodyId; }
@@ -147,8 +177,12 @@ private:
     // Support face for `edge`: an explicitly-picked face that carries it,
     // else its adjacent face from `ancestors` (the target body's edge->face
     // map, built once per execute). Null when neither exists.
+    // How supportFor settled an edge: no face at all, its only face, a
+    // picked face, the flatter of two, or two it would not guess between.
+    enum class Resolve { None, Single, Explicit, Flatter, Unresolved };
     TopoDS_Face supportFor(const TopoDS_Edge& edge,
-                           const TopTools_IndexedDataMapOfShapeListOfShape& ancestors) const;
+                           const TopTools_IndexedDataMapOfShapeListOfShape& ancestors,
+                           const gp_Dir* ringNormal, Resolve& how) const;
     // Sew the patch into `base` and close it back up. Null shape if the
     // result would not be an improvement on what was there.
     TopoDS_Shape healInto(const TopoDS_Shape& base, const TopoDS_Face& patch) const;
@@ -159,11 +193,14 @@ private:
     struct Fit {
         TopoDS_Face face;
         double g0 = 0.0, g1 = 0.0, g2 = 0.0;
-        int unsupported = 0;
+        int unsupported = 0, ambiguous = 0, unresolved = 0;
+        int constrained = 0;                 // edges given a real G1/G2 constraint
+        GeomAbs_Shape order = GeomAbs_C0;    // the order this attempt was built at
     };
     bool fitOnce(const std::vector<TopoDS_Edge>& edges,
                  const TopTools_IndexedDataMapOfShapeListOfShape& ancestors,
-                 GeomAbs_Shape order, const TopoDS_Face& initFace, Fit& out) const;
+                 GeomAbs_Shape order, const TopoDS_Face& initFace,
+                 const gp_Dir* ringNormal, Fit& out) const;
 
     std::vector<TopoDS_Edge> m_edges;
     std::vector<TopoDS_Face> m_supports;
@@ -181,8 +218,9 @@ private:
     Heal m_healOutcome = Heal::NoSingleBody;
     TopoDS_Face m_patchFace;
     double m_g0Error = 0.0, m_g1Error = 0.0, m_g2Error = 0.0;
-    int m_unsupported = 0;
+    int m_unsupported = 0, m_ambiguous = 0, m_unresolved = 0;
     bool m_continuityAchieved = true;
+    bool m_supportedMet = true, m_fellBack = false, m_measured = false;
 
     // Transactional edit-state rollback (see Operation::snapshotEditState).
     struct EditSnap {
