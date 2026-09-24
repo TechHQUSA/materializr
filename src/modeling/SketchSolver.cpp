@@ -4,6 +4,54 @@
 
 namespace materializr {
 
+namespace {
+
+// A line-to-line DistancePointLine (rigidLineId set by the Dimension tool):
+// the id of the measured line's OTHER endpoint, which is held at the same
+// distance as entityA so the line keeps its angle. -1 for an ordinary
+// point-to-line dimension, or when the recorded line no longer checks out
+// (gone, not carrying entityA, or sharing a vertex with the reference line -
+// moving that vertex would drag the reference).
+int rigidDplOtherEnd(const Constraint& c, const Sketch& sk) {
+    if (c.type != ConstraintType::DistancePointLine || c.rigidLineId < 0) return -1;
+    if (c.rigidLineId == c.entityB) return -1;
+    int other = -1;
+    for (const auto& l : sk.getLines()) {
+        if (l.id != c.rigidLineId) continue;
+        if (l.startPointId == c.entityA) other = l.endPointId;
+        else if (l.endPointId == c.entityA) other = l.startPointId;
+        break;
+    }
+    if (other < 0) return -1;
+    for (const auto& l : sk.getLines())
+        if (l.id == c.entityB && (l.startPointId == other || l.endPointId == other))
+            return -1;
+    return sk.getPoint(other) ? other : -1;
+}
+
+// Do other driving constraints already hold lines a and b parallel (both
+// Horizontal, both Vertical, or a Parallel between them)? Then a line-to-line
+// dimension adds only the distance, not a second parallelism equation.
+bool parallelAlreadyHeld(const std::vector<Constraint>& cs, int a, int b) {
+    bool hA = false, hB = false, vA = false, vB = false;
+    for (const auto& k : cs) {
+        if (!k.isDriving) continue;
+        if (k.type == ConstraintType::Horizontal) {
+            if (k.entityA == a) hA = true;
+            if (k.entityA == b) hB = true;
+        } else if (k.type == ConstraintType::Vertical) {
+            if (k.entityA == a) vA = true;
+            if (k.entityA == b) vB = true;
+        } else if (k.type == ConstraintType::Parallel) {
+            if ((k.entityA == a && k.entityB == b) || (k.entityA == b && k.entityB == a))
+                return true;
+        }
+    }
+    return (hA && hB) || (vA && vB);
+}
+
+} // namespace
+
 SketchSolver::SketchSolver() = default;
 
 // Thin wrappers around the active sketch's constraint storage. The Sketch owns
@@ -72,7 +120,13 @@ bool SketchSolver::solve(Sketch& sketch, int maxIterations, double tolerance) {
                 numEquations += 1; // one angle equation between two lines
                 break;
             case ConstraintType::DistancePointLine:
+                // A line-to-line distance also holds the second line
+                // parallel - one more equation, unless something else
+                // already does (a rectangle's H/V edges).
                 numEquations += 1;
+                if (rigidDplOtherEnd(c, sketch) >= 0 &&
+                    !parallelAlreadyHeld(constraints, c.entityB, c.rigidLineId))
+                    numEquations += 1;
                 break;
             case ConstraintType::CircleGap:
                 numEquations += 1;
@@ -542,7 +596,21 @@ double SketchSolver::computeError(const Constraint& c, const Sketch& sketch) con
                               static_cast<double>(dir.y) * rel.x) / len;
                 double side = (c.orientX != 0.0) ? ((c.orientX > 0.0) ? 1.0 : -1.0)
                                                  : ((sgn < 0.0) ? -1.0 : 1.0);
-                return side * sgn - c.value;
+                const double resA = side * sgn - c.value;
+                // Line-to-line: the other end is held at the same distance,
+                // on the same side. A driving one reports the worse of the
+                // two so relaxation keeps going until the line is parallel;
+                // a reference one keeps reading the anchored end, which is
+                // what its label measures.
+                const int other = c.isDriving ? rigidDplOtherEnd(c, sketch) : -1;
+                if (other >= 0) {
+                    const glm::vec2 relO = sketch.getPoint(other)->pos - a->pos;
+                    const double sgnO = (static_cast<double>(dir.x) * relO.y -
+                                         static_cast<double>(dir.y) * relO.x) / len;
+                    const double resO = side * sgnO - c.value;
+                    return std::abs(resO) > std::abs(resA) ? resO : resA;
+                }
+                return resA;
             }
             return 0.0;
         }
@@ -947,6 +1015,22 @@ void SketchSolver::applyCorrection(const Constraint& c, Sketch& sketch, double e
                 // n is the +1 side's normal by construction, so the target
                 // signed distance is side * value.
                 float corr = side * static_cast<float>(c.value) - s;
+                // Line-to-line (rigidLineId): the measured line's other end
+                // goes to the same target distance, each end to its own - so
+                // the line lies parallel instead of pivoting about that end,
+                // and a pinned end can't make the free one drift (a
+                // translate-by-the-anchor's-correction would re-apply every
+                // pass and fling it). Both targets are computed from the
+                // reference line before either end moves.
+                const int other = rigidDplOtherEnd(c, sketch);
+                if (other >= 0) {
+                    const glm::vec2 q = sketch.getPoint(other)->pos;
+                    const float corrO = side * static_cast<float>(c.value) -
+                                        glm::dot(q - a->pos, n);
+                    sketch.movePoint(c.entityA, p->pos + n * corr);
+                    sketch.movePoint(other, q + n * corrO);
+                    return;
+                }
                 sketch.movePoint(c.entityA, p->pos + n * corr);
                 return;
             }

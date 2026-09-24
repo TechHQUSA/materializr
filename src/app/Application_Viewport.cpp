@@ -227,9 +227,17 @@ static bool dimensionEqualPair(const Sketch& sk, const Constraint& c,
             outA = c.entityA; outB = c.entityB;
             return outA >= 0 && outB >= 0 && outA != outB;
         case ConstraintType::DistancePointLine: {
-            // entityA is a POINT on the second line, entityB the first line.
-            // Recover the second line as the one owning that point - that is
-            // exactly how resolveDimension's parallel branch built the pair.
+            // A line-to-line dimension records its second line; use it rather
+            // than guessing from which line owns the point (at a shared
+            // corner two lines do).
+            if (c.rigidLineId >= 0) {
+                outA = c.entityB; outB = c.rigidLineId;
+                return outA != outB;
+            }
+            // Older ones: entityA is a POINT on the second line, entityB the
+            // first line. Recover the second line as the one owning that point
+            // - that is exactly how resolveDimension's parallel branch built
+            // the pair.
             for (const auto& l : sk.getLines()) {
                 if (l.id == c.entityB) continue;
                 if (l.startPointId == c.entityA || l.endPointId == c.entityA) {
@@ -3378,6 +3386,7 @@ void Application::renderViewport() {
                                             cn.type = ConstraintType::Equal;
                                             cn.entityA = eqA;
                                             cn.entityB = eqB;
+                                            cn.rigidLineId = -1;  // DPL-only field
                                             cn.value = 0.0;
                                             cn.isDriving = true;
                                             break;

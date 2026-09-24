@@ -154,3 +154,38 @@ TEST(SketchDof, PointOnlySketchUnchanged) {
     solver.solve(sk);
     EXPECT_EQ(solver.degreesOfFreedom(), 3); // 4 coords - 1 equation
 }
+
+// A distance picked between two LINES holds the second line parallel as well
+// as at the distance: two equations. When other constraints already hold the
+// lines parallel (a rectangle's Horizontal edges), it adds only the distance.
+TEST(SketchDof, LineLineDistanceCostsTwoUnlessParallelIsAlreadyHeld) {
+    auto build = [](bool horizontal) {
+        Sketch sk;
+        int a = sk.addPoint({0.0f, 0.0f});
+        int b = sk.addPoint({10.0f, 0.0f});
+        int c = sk.addPoint({0.0f, 5.0f});
+        int d = sk.addPoint({10.0f, 5.0f});
+        int ab = sk.addLine(a, b);
+        int cd = sk.addLine(c, d);
+        if (horizontal) {
+            for (int ln : {ab, cd}) {
+                Constraint h{};
+                h.type = ConstraintType::Horizontal;
+                h.entityA = ln;
+                sk.addConstraint(h);
+            }
+        }
+        Constraint dim{};
+        dim.type = ConstraintType::DistancePointLine;
+        dim.entityA = c;
+        dim.entityB = ab;
+        dim.rigidLineId = cd;
+        dim.value = 5.0;
+        sk.addConstraint(dim);
+        SketchSolver solver;
+        solver.solve(sk);
+        return solver.degreesOfFreedom();
+    };
+    EXPECT_EQ(build(false), 8 - 2) << "free lines: distance + parallel";
+    EXPECT_EQ(build(true), 8 - 2 - 1) << "H/H already parallel: distance only";
+}

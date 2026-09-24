@@ -4365,8 +4365,12 @@ PendingDimension SketchTool::resolveDimension(const Sketch& sk, DimPick a, DimPi
             double d = perpDist(candPos[bestPt], as, ae);
             // d≈0 means the lines are collinear (chained polyline segments):
             // a zero-distance dim is meaningless and destabilises the solver.
-            if (d >= 1e-6)
+            if (d >= 1e-6) {
                 out = {ConstraintType::DistancePointLine, candIds[bestPt], a.id, d, true};
+                // Picked as two lines: the whole second line is dimensioned,
+                // so the solver holds both its ends (it keeps its angle).
+                out.rigidLineId = b.id;
+            }
         } else {
             out = {ConstraintType::Angle, a.id, b.id, ang, true};
         }
@@ -4398,6 +4402,121 @@ bool SketchTool::linesParallelWithinDimTol(const Sketch& sk, int lineIdA, int li
     while (ang < -M_PI) ang += 2.0 * M_PI;
     double folded = std::min(std::abs(ang), M_PI - std::abs(ang));
     return folded <= kDimParallelTolRad;
+}
+
+namespace {
+
+const SketchLine* findLine(const Sketch& sk, int id) {
+    for (const auto& l : sk.getLines())
+        if (l.id == id) return &l;
+    return nullptr;
+}
+
+bool isEndOf(const SketchLine* l, int pt) {
+    return l && (l->startPointId == pt || l->endPointId == pt);
+}
+
+} // namespace
+
+Constraint SketchTool::constraintFromPending(const PendingDimension& pd) {
+    Constraint c{};
+    c.type = pd.type;
+    c.entityA = pd.entityA;
+    c.entityB = pd.entityB;
+    c.value = pd.measured;
+    c.rigidLineId = (pd.type == ConstraintType::DistancePointLine) ? pd.rigidLineId : -1;
+    c.isDriving = false;  // dimensions are placed as reference measurements
+    return c;
+}
+
+bool SketchTool::sameLineLineDimension(const Sketch& sk, const Constraint& c,
+                                       const PendingDimension& pd) {
+    if (c.type != ConstraintType::DistancePointLine ||
+        pd.type != ConstraintType::DistancePointLine) return false;
+    const bool cKnown = c.rigidLineId >= 0, pdKnown = pd.rigidLineId >= 0;
+    if (cKnown != pdKnown) return false;
+    if (cKnown) {
+        return (c.entityB == pd.entityB && c.rigidLineId == pd.rigidLineId) ||
+               (c.entityB == pd.rigidLineId && c.rigidLineId == pd.entityB);
+    }
+    // Both from before the field existed: a line-line parallel pick resolves
+    // to (point = second line's endpoint, line = first line), and the reverse
+    // pick to the mirror pair. Same gap only if each point is an end of the
+    // other's line AND the lines are parallel (a triangle altitude taken from
+    // two sides passes the membership test but is not the same gap).
+    const SketchLine* cLine = findLine(sk, c.entityB);
+    const SketchLine* pdLine = findLine(sk, pd.entityB);
+    if (!cLine || !pdLine) return false;
+    if (!isEndOf(cLine, pd.entityA) || !isEndOf(pdLine, c.entityA)) return false;
+    return linesParallelWithinDimTol(sk, cLine->id, pdLine->id);
+}
+
+bool SketchTool::matchesPendingDpl(const Sketch& sk, const Constraint& c,
+                                   const PendingDimension& pd) {
+    if (c.type != ConstraintType::DistancePointLine ||
+        pd.type != ConstraintType::DistancePointLine) return false;
+    return (c.entityA == pd.entityA && c.entityB == pd.entityB) ||
+           sameLineLineDimension(sk, c, pd);
+}
+
+int SketchTool::equivalentGapDistance(const Sketch& sk, const PendingDimension& pd) {
+    if (pd.type != ConstraintType::DistancePointLine || pd.rigidLineId < 0) return -1;
+    const SketchLine* la = findLine(sk, pd.entityB);
+    const SketchLine* lb = findLine(sk, pd.rigidLineId);
+    if (!la || !lb) return -1;
+    const SketchPoint* as = sk.getPoint(la->startPointId);
+    const SketchPoint* ae = sk.getPoint(la->endPointId);
+    if (!as || !ae) return -1;
+    glm::vec2 dA = ae->pos - as->pos;
+    const float lenA = glm::length(dA);
+    if (lenA < 1e-10f) return -1;
+    dA /= lenA;
+    const double maxCos = std::sin(kDimParallelTolRad);  // perpendicular within the tolerance
+    for (const auto& k : sk.getConstraints()) {
+        if (k.type != ConstraintType::Distance || !k.isDriving) continue;
+        const bool across = (isEndOf(la, k.entityA) && isEndOf(lb, k.entityB)) ||
+                            (isEndOf(lb, k.entityA) && isEndOf(la, k.entityB));
+        if (!across) continue;
+        const SketchPoint* p = sk.getPoint(k.entityA);
+        const SketchPoint* q = sk.getPoint(k.entityB);
+        if (!p || !q) continue;
+        glm::vec2 seg = q->pos - p->pos;
+        const float len = glm::length(seg);
+        if (len < 1e-10f) continue;
+        if (std::abs(glm::dot(seg / len, dA)) > maxCos) continue;
+        return k.id;
+    }
+    return -1;
+}
+
+void SketchTool::convertToLineLineDimension(Constraint& c, const PendingDimension& pd) {
+    c.type = ConstraintType::DistancePointLine;
+    c.entityA = pd.entityA;
+    c.entityB = pd.entityB;
+    c.rigidLineId = pd.rigidLineId;
+    // The recorded orientation described the old point-to-point pair; the
+    // solver re-seeds the side from the geometry on its next pass.
+    c.orientX = 0.0;
+    c.orientY = 0.0;
+}
+
+LineLineTarget SketchTool::lineLineDimensionTarget(const Sketch& sk,
+                                                   const PendingDimension& pd) {
+    LineLineTarget t;
+    if (pd.type != ConstraintType::DistancePointLine || pd.rigidLineId < 0) return t;
+    for (const auto& c : sk.getConstraints()) {
+        if (matchesPendingDpl(sk, c, pd)) {
+            t.kind = LineLineTarget::Reuse;
+            t.id = c.id;
+            return t;
+        }
+    }
+    const int d = equivalentGapDistance(sk, pd);
+    if (d >= 0) {
+        t.kind = LineLineTarget::Convert;
+        t.id = d;
+    }
+    return t;
 }
 
 } // namespace materializr

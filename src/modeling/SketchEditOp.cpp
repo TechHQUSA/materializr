@@ -114,7 +114,8 @@ std::string SketchEditOp::description() const {
             // step to undo.
             if (std::abs(bMatch->value - cAfter[i].value) > 1e-9 ||
                 std::abs(bMatch->valueY - cAfter[i].valueY) > 1e-9 ||
-                bMatch->isDriving != cAfter[i].isDriving) {
+                bMatch->isDriving != cAfter[i].isDriving ||
+                bMatch->rigidLineId != cAfter[i].rigidLineId) {
                 char buf[100];
                 if (cAfter[i].type == ConstraintType::Angle) {
                     std::snprintf(buf, sizeof(buf), "Edit Angle %.1f\xC2\xB0 \xE2\x86\x92 %.1f\xC2\xB0",
@@ -295,7 +296,8 @@ static void writeSketchBody(std::ostream& os, const Sketch& sk, int sketchId,
            << " " << c.value << " " << c.valueY
            << " " << c.labelOffX << " " << c.labelOffY
            << " " << (c.isDriving ? 1 : 0)
-           << " " << c.orientX << " " << c.orientY << "\n";
+           << " " << c.orientX << " " << c.orientY
+           << " " << c.rigidLineId << "\n";
     }
 
     os << "SKETCH_END\n";

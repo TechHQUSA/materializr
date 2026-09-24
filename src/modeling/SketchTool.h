@@ -30,6 +30,16 @@ struct PendingDimension {
     int entityA = -1, entityB = -1;
     double measured = 0.0;
     bool valid = false;
+    // DistancePointLine picked as two LINES: the line entityA is an end of.
+    // Carried into Constraint::rigidLineId. -1 otherwise.
+    int rigidLineId = -1;
+};
+
+// Which existing constraint a line-to-line pick should land on. See
+// SketchTool::lineLineDimensionTarget.
+struct LineLineTarget {
+    enum Kind { None, Reuse, Convert } kind = None;
+    int id = -1;
 };
 
 // Shared "close enough to parallel/anti-parallel to dimension as a gap
@@ -520,6 +530,36 @@ public:
     // definition of "parallel enough" instead of re-deriving it. False for
     // a missing line id or a degenerate (zero-length) line.
     static bool linesParallelWithinDimTol(const Sketch& sk, int lineIdA, int lineIdB);
+
+    // The constraint a freshly placed dimension becomes: the pick's type,
+    // entities, measured value and line-to-line provenance, as a REFERENCE
+    // (the caller sets the label offset). The one place that copy happens.
+    static Constraint constraintFromPending(const PendingDimension& pd);
+    // Is existing DPL `c` the same line-to-line gap as `pd` picked the other
+    // way round? Both carrying rigidLineId: the unordered line pair matches.
+    // Neither carrying it (older constraints): the old endpoint-membership +
+    // parallel rule. Exactly one carrying it: no - its provenance can't be
+    // shown, and that is the case the membership rule used to confuse.
+    static bool sameLineLineDimension(const Sketch& sk, const Constraint& c,
+                                      const PendingDimension& pd);
+    // DPL dedup predicate, shared by the dedup loop and
+    // lineLineDimensionTarget so the two can't disagree: identical ids
+    // (the same point and line - the same measurement, whatever the pick
+    // provenance; the re-pick adopts its intent) or sameLineLineDimension.
+    static bool matchesPendingDpl(const Sketch& sk, const Constraint& c,
+                                  const PendingDimension& pd);
+    // An existing DRIVING point-to-point Distance measuring the same gap as a
+    // line-to-line pick: one point on each line, the segment perpendicular to
+    // them. A rectangle's own width/height is one. -1 if none.
+    static int equivalentGapDistance(const Sketch& sk, const PendingDimension& pd);
+    // Turn such a Distance into the line-to-line dimension in place (same id,
+    // value and driving state kept), so the gap still has one constraint.
+    static void convertToLineLineDimension(Constraint& c, const PendingDimension& pd);
+    // For a line-to-line pick: reuse a matching existing DPL first, else
+    // convert an equivalent Distance, else nothing. The ordering matters - a
+    // gap can carry both, and converting first would leave two rigid DPLs.
+    static LineLineTarget lineLineDimensionTarget(const Sketch& sk,
+                                                  const PendingDimension& pd);
 
 private:
     // Catch-range multipliers - >1 only at the Max inference tier, so Full and

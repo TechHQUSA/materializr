@@ -858,8 +858,15 @@ int Sketch::pruneOrphanPoints() {
     m_constraints.erase(
         std::remove_if(m_constraints.begin(), m_constraints.end(),
             [&](const Constraint& k) {
+                // A line-to-line dimension whose line was deleted or trimmed
+                // away has lost what it measured, even if its endpoint lives
+                // on in another line.
+                const bool rigidLineGone =
+                    k.type == ConstraintType::DistancePointLine && k.rigidLineId >= 0 &&
+                    valid.find(k.rigidLineId) == valid.end();
                 return (k.entityA >= 0 && valid.find(k.entityA) == valid.end()) ||
-                       (k.entityB >= 0 && valid.find(k.entityB) == valid.end());
+                       (k.entityB >= 0 && valid.find(k.entityB) == valid.end()) ||
+                       rigidLineGone;
             }),
         m_constraints.end());
 

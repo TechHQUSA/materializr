@@ -6380,44 +6380,28 @@ void Application::applyPendingDimension() {
         // history push). The one exception is angleSwapped below, where
         // keeping the old value would be actively wrong, not just imprecise.
         bool replaced = false;
-        // Mirrored DistancePointLine pair-identity: a line-line parallel
-        // pick resolves to (point = second line's start endpoint, line =
-        // first line). Picking the SAME two lines in the opposite order
-        // resolves to the mirror pair (point = first line's start endpoint,
-        // line = second line) - a different (point,line) id pair driving
-        // the geometrically same gap between the two lines. Recognise that
-        // as the same dimension so re-picking in reversed order updates the
-        // existing constraint instead of stacking a duplicate.
-        auto isMirroredDPL = [&](const Constraint& c) -> bool {
-            if (c.type != ConstraintType::DistancePointLine ||
-                pd.type != ConstraintType::DistancePointLine) return false;
-            const SketchLine* cLine = nullptr;   // line carrying c (c.entityB)
-            const SketchLine* pdLine = nullptr;  // line carrying pd (pd.entityB)
-            for (const auto& l : m_activeSketch->getLines()) {
-                if (l.id == c.entityB) cLine = &l;
-                if (l.id == pd.entityB) pdLine = &l;
+        // A line-to-line pick whose gap is already measured by a point-to-point
+        // Distance (a rectangle's own height, say) takes that constraint over
+        // in place instead of adding a second driving dimension that fights
+        // it - but only when no existing line-to-line dimension already
+        // matches, which the helper checks first.
+        {
+            const LineLineTarget t = SketchTool::lineLineDimensionTarget(*m_activeSketch, pd);
+            if (t.kind == LineLineTarget::Convert) {
+                for (auto& c : m_activeSketch->getMutableConstraints()) {
+                    if (c.id != t.id) continue;
+                    SketchTool::convertToLineLineDimension(c, pd);
+                    c.labelOffX = off.x;
+                    c.labelOffY = off.y;
+                    editId = c.id;
+                    prefillValue = c.value;
+                    replaced = true;
+                    break;
+                }
             }
-            if (!cLine || !pdLine) return false;
-            bool pdPointOnCLine = (pd.entityA == cLine->startPointId ||
-                                    pd.entityA == cLine->endPointId);
-            bool cPointOnPdLine = (c.entityA == pdLine->startPointId ||
-                                    c.entityA == pdLine->endPointId);
-            if (!(pdPointOnCLine && cPointOnPdLine)) return false;
-            // Endpoint cross-membership alone isn't enough: a triangle
-            // altitude dimensioned from each of two non-parallel sides in
-            // turn (P-on-L2 then P-on-L1, sharing no special relationship
-            // beyond "each point happens to be an endpoint of the other
-            // line") satisfies the membership check above but is NOT the
-            // same physical gap - treating it as a match would silently
-            // overwrite the first dimension's constraint with the second
-            // pick's entity ids while keeping the first's stale value.
-            // Mirrored derivation is only actually the same measurement
-            // when the two lines are parallel (see resolveDimension's
-            // line-line branch, which is the only place that produces this
-            // point/line pairing shape in the first place).
-            return SketchTool::linesParallelWithinDimTol(*m_activeSketch, cLine->id, pdLine->id);
-        };
+        }
         for (auto& c : m_activeSketch->getMutableConstraints()) {
+            if (replaced) break;
             if (c.type != pd.type) continue;
             bool same = (c.entityA == pd.entityA && c.entityB == pd.entityB);
             bool distSwapped = (c.type == ConstraintType::Distance &&
@@ -6428,7 +6412,11 @@ void Application::applyPendingDimension() {
             // of the same pair is the same dimension.
             bool gapSwapped = (c.type == ConstraintType::CircleGap &&
                                 c.entityA == pd.entityB && c.entityB == pd.entityA);
-            bool mirroredDPL = !same && !distSwapped && !angleSwapped && isMirroredDPL(c);
+            // Mirrored DistancePointLine: the same two lines picked the other
+            // way round - the shared predicate, so this loop and
+            // lineLineDimensionTarget agree on what "the same dimension" is.
+            bool mirroredDPL = !same && !distSwapped && !angleSwapped &&
+                               SketchTool::matchesPendingDpl(*m_activeSketch, c, pd);
             if (same || distSwapped || angleSwapped || gapSwapped || mirroredDPL) {
                 // Reversed-order matches (Angle swap, mirrored
                 // DistancePointLine) adopt the NEW pick's entity order/ids
@@ -6460,6 +6448,12 @@ void Application::applyPendingDimension() {
                 // move. pd.measured was freshly computed for the NEW order,
                 // so it's the only value consistent with the swapped roles.
                 if (angleSwapped) c.value = pd.measured;
+                // A re-pick takes over the constraint with its own intent:
+                // picked as two lines it becomes line-to-line (both ends of
+                // the line held), picked as a point it goes back to moving
+                // only that point.
+                if (c.type == ConstraintType::DistancePointLine)
+                    c.rigidLineId = pd.rigidLineId;
                 c.labelOffX = off.x;
                 c.labelOffY = off.y;
                 editId = c.id;
@@ -6469,11 +6463,7 @@ void Application::applyPendingDimension() {
             }
         }
         if (!replaced) {
-            Constraint c{};
-            c.type = pd.type;
-            c.entityA = pd.entityA;
-            c.entityB = pd.entityB;
-            c.value = pd.measured;
+            Constraint c = SketchTool::constraintFromPending(pd);
             c.labelOffX = off.x;
             c.labelOffY = off.y;
             // Dimensions are REFERENCE by default: placing one measures the
@@ -6574,6 +6564,7 @@ void Application::recordSketchMutation(const std::function<void()>& mutator) {
             mix(static_cast<size_t>(c.type));
             mix(static_cast<size_t>(c.entityA));
             mix(static_cast<size_t>(c.entityB));
+            mix(static_cast<size_t>(c.rigidLineId));  // a provenance-only re-pick is an edit
             size_t vb; std::memcpy(&vb, &c.value, sizeof(vb));
             mix(vb);
             std::memcpy(&vb, &c.valueY, sizeof(vb));

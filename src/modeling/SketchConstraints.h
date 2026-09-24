@@ -67,6 +67,14 @@ struct Constraint {
     // the dimension-placement paths did not have to change.
     double orientX = 0.0;
     double orientY = 0.0;
+
+    // DistancePointLine only: set when the dimension was placed between two
+    // LINES, to the line the measured point (entityA) is an end of. Both ends
+    // of that line are then held at `value` from entityB's carrier, so the
+    // line keeps its angle (it lies parallel at that distance) instead of
+    // pivoting about its far end. -1 = point-to-line (only the point moves),
+    // and every constraint written before this existed.
+    int rigidLineId = -1;
 };
 
 // Reference/driven mode is only meaningful for the dimension-bearing types -

@@ -649,6 +649,7 @@ TEST(DimensionResolve, PointLineEitherOrderIsDistancePointLine) {
         EXPECT_EQ(r.entityA, f.pFree);
         EXPECT_EQ(r.entityB, f.lnAB);
         EXPECT_NEAR(r.measured, 3.0, 1e-6);
+        EXPECT_EQ(r.rigidLineId, -1) << "a point pick moves only the point";
     }
 }
 
@@ -660,6 +661,7 @@ TEST(DimensionResolve, ParallelLinesGiveDistance_NonParallelGiveAngle) {
     EXPECT_EQ(rp.type, ConstraintType::DistancePointLine);
     EXPECT_EQ(rp.entityA, par.pC);   // second line's start point
     EXPECT_EQ(rp.entityB, par.lnAB); // measured against the first line
+    EXPECT_EQ(rp.rigidLineId, par.lnCD) << "picked as two lines: the whole second line";
 
     DimFixture ang(30.0f);
     auto ra = SketchTool::resolveDimension(ang.sk, pick(DimEntityKind::Line, ang.lnAB),
@@ -986,4 +988,547 @@ TEST(DimensionPersistence, OrientationRoundTrips) {
                      sk.getConstraints()[0].orientX);
     EXPECT_DOUBLE_EQ(loaded.getConstraints()[0].orientY,
                      sk.getConstraints()[0].orientY);
+}
+
+// ── Line-to-line distance: the second line keeps its angle ──────────────────
+//
+// A distance picked between two lines used to be solved as the distance from
+// ONE endpoint of the second line, and driving it moved that endpoint alone -
+// so the line pivoted about its other end. It now holds both ends at the
+// distance: the line lies parallel at that distance, translating rather than
+// rotating when the value changes.
+
+#include "core/Document.h"
+#include "modeling/CombineSketchesOp.h"
+#include "modeling/SketchEditOp.h"
+
+using materializr::LineLineTarget;
+using materializr::SketchEditOp;
+using materializr::SketchLine;
+
+namespace {
+
+double angleOf(const Sketch& sk, int lineId) {
+    for (const auto& l : sk.getLines()) {
+        if (l.id != lineId) continue;
+        const glm::vec2 d = sk.getPoint(l.endPointId)->pos - sk.getPoint(l.startPointId)->pos;
+        return std::atan2(d.y, d.x);
+    }
+    return 1e9;
+}
+
+double lengthOf(const Sketch& sk, int lineId) {
+    for (const auto& l : sk.getLines()) {
+        if (l.id != lineId) continue;
+        return glm::length(sk.getPoint(l.endPointId)->pos - sk.getPoint(l.startPointId)->pos);
+    }
+    return -1.0;
+}
+
+// Pick AB then CD, and add the result as a DRIVING dimension at `value` - the
+// same Constraint applyPendingDimension builds (via constraintFromPending).
+int driveLineLine(DimFixture& f, double value) {
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    EXPECT_TRUE(pd.valid);
+    Constraint c = SketchTool::constraintFromPending(pd);
+    c.isDriving = true;
+    c.value = value;
+    return f.sk.addConstraint(c);
+}
+
+} // namespace
+
+TEST(DimensionLineLine, ConstraintFromPendingCarriesProvenance) {
+    DimFixture f(0.0f);
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    const Constraint c = SketchTool::constraintFromPending(pd);
+    EXPECT_EQ(c.type, ConstraintType::DistancePointLine);
+    EXPECT_EQ(c.entityA, pd.entityA);
+    EXPECT_EQ(c.entityB, pd.entityB);
+    EXPECT_DOUBLE_EQ(c.value, pd.measured);
+    EXPECT_EQ(c.rigidLineId, f.lnCD);
+    EXPECT_FALSE(c.isDriving) << "a placed dimension is a reference measurement";
+}
+
+TEST(DimensionLineLine, LineLineDistanceTranslatesAParallelLine) {
+    DimFixture f(0.0f);
+    const glm::vec2 c0 = f.sk.getPoint(f.pC)->pos, d0 = f.sk.getPoint(f.pD)->pos;
+    const double ang0 = angleOf(f.sk, f.lnCD), len0 = lengthOf(f.sk, f.lnCD);
+    driveLineLine(f, 9.0);  // 5 -> 9
+
+    SketchSolver solver;
+    EXPECT_TRUE(solver.solve(f.sk, 500, 1e-6));
+    const glm::vec2 dc = f.sk.getPoint(f.pC)->pos - c0, dd = f.sk.getPoint(f.pD)->pos - d0;
+    EXPECT_NEAR(dc.x, dd.x, 1e-3f) << "both ends moved by the same vector";
+    EXPECT_NEAR(dc.y, dd.y, 1e-3f);
+    EXPECT_NEAR(dc.y, 4.0f, 1e-3f);
+    EXPECT_NEAR(angleOf(f.sk, f.lnCD), ang0, 1e-4) << "the line did not rotate";
+    EXPECT_NEAR(lengthOf(f.sk, f.lnCD), len0, 1e-3);
+    EXPECT_NEAR(f.sk.getPoint(f.pA)->pos.y, 0.0f, 1e-6f) << "the reference line stays put";
+    EXPECT_NEAR(f.sk.getPoint(f.pB)->pos.y, 0.0f, 1e-6f);
+}
+
+TEST(DimensionLineLine, LineLineDistanceStraightensANearlyParallelLine) {
+    DimFixture f(0.5f);  // inside the 1 degree parallel threshold
+    driveLineLine(f, 8.0);
+    SketchSolver solver;
+    EXPECT_TRUE(solver.solve(f.sk, 500, 1e-6));
+    EXPECT_NEAR(angleOf(f.sk, f.lnCD), angleOf(f.sk, f.lnAB), 1e-4) << "now parallel";
+    EXPECT_NEAR(pointLineDist(f.sk, f.pC, f.lnAB), 8.0, 1e-3);
+    EXPECT_NEAR(pointLineDist(f.sk, f.pD, f.lnAB), 8.0, 1e-3);
+    EXPECT_NEAR(f.sk.getPoint(f.pB)->pos.y, 0.0f, 1e-6f);
+}
+
+TEST(DimensionLineLine, LineLineDistanceWithAPinnedEndpointStaysBounded) {
+    // The measured end is Fixed, so the new distance can't be met. Driving each
+    // end to its own target settles; translating the whole line by the pinned
+    // end's correction would re-apply every pass and fling the other end.
+    DimFixture f(0.0f);
+    const int dim = driveLineLine(f, 9.0);  // delta 4
+    int anchor = -1;
+    for (const auto& c : f.sk.getConstraints()) if (c.id == dim) anchor = c.entityA;
+    const int other = anchor == f.pC ? f.pD : f.pC;
+    const glm::vec2 o0 = f.sk.getPoint(other)->pos;
+    Constraint fix{};
+    fix.type = ConstraintType::Fixed;
+    fix.entityA = anchor;
+    fix.value = f.sk.getPoint(anchor)->pos.x;
+    fix.valueY = f.sk.getPoint(anchor)->pos.y;
+    f.sk.addConstraint(fix);
+
+    SketchSolver solver;
+    EXPECT_FALSE(solver.solve(f.sk, 500, 1e-6)) << "over-constrained";
+    EXPECT_LE(glm::length(f.sk.getPoint(other)->pos - o0), 4.0f + 1e-3f)
+        << "the free end drifted instead of settling";
+}
+
+TEST(DimensionLineLine, LineLineDistanceMovesACoincidentNeighbour) {
+    DimFixture f(0.0f);
+    const int pE = f.sk.addPoint({0.0f, 5.0f});
+    const int pF = f.sk.addPoint({-5.0f, 8.0f});
+    f.sk.addLine(pE, pF);
+    Constraint co{};
+    co.type = ConstraintType::Coincident;
+    co.entityA = f.pC;
+    co.entityB = pE;
+    f.sk.addConstraint(co);
+    driveLineLine(f, 9.0);
+
+    SketchSolver solver;
+    EXPECT_TRUE(solver.solve(f.sk, 2000, 1e-5));
+    EXPECT_NEAR(angleOf(f.sk, f.lnCD), angleOf(f.sk, f.lnAB), 1e-3);
+    EXPECT_NEAR(pointLineDist(f.sk, f.pC, f.lnAB), 9.0, 1e-3);
+    EXPECT_LT(glm::length(f.sk.getPoint(pE)->pos - f.sk.getPoint(f.pC)->pos), 1e-3f)
+        << "the coincident end followed";
+}
+
+TEST(DimensionLineLine, PointLineDistanceStillMovesOnlyThePoint) {
+    DimFixture f(0.0f);
+    const glm::vec2 d0 = f.sk.getPoint(f.pD)->pos;
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Point, f.pC}, DimPick{DimEntityKind::Line, f.lnAB});
+    ASSERT_EQ(pd.rigidLineId, -1);
+    Constraint c = SketchTool::constraintFromPending(pd);
+    c.isDriving = true;
+    c.value = 9.0;
+    f.sk.addConstraint(c);
+    SketchSolver solver;
+    EXPECT_TRUE(solver.solve(f.sk, 500, 1e-6));
+    EXPECT_NEAR(pointLineDist(f.sk, f.pC, f.lnAB), 9.0, 1e-3);
+    EXPECT_LT(glm::length(f.sk.getPoint(f.pD)->pos - d0), 1e-6f) << "D is not dimensioned";
+}
+
+TEST(DimensionLineLine, ReferenceLineLineDimensionMeasuresTheAnchor) {
+    DimFixture f(0.0f);
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    const int id = f.sk.addConstraint(SketchTool::constraintFromPending(pd));  // reference
+    const int other = pd.entityA == f.pC ? f.pD : f.pC;
+    f.sk.movePoint(other, f.sk.getPoint(other)->pos + glm::vec2(0.0f, 2.0f));
+    const glm::vec2 o0 = f.sk.getPoint(other)->pos;
+
+    SketchSolver solver;
+    solver.solve(f.sk, 500, 1e-6);
+    double v = -1.0;
+    for (const auto& c : f.sk.getConstraints()) if (c.id == id) v = c.value;
+    EXPECT_NEAR(v, 5.0, 1e-4) << "reads the anchored end, not the far one";
+    EXPECT_LT(glm::length(f.sk.getPoint(other)->pos - o0), 1e-6f) << "a reference moves nothing";
+}
+
+TEST(DimensionLineLine, EquivalentGapDistanceFindsARectanglesHeight) {
+    Sketch sk;
+    const int bottom = sk.addRectangle({0.0f, 0.0f}, {10.0f, 6.0f});
+    const int top = bottom + 2;  // addRectangle: bottom, right, top, left
+    int height = -1;
+    for (const auto& c : sk.getConstraints())
+        if (c.type == ConstraintType::Distance && std::abs(c.value - 6.0) < 1e-6) height = c.id;
+    ASSERT_GE(height, 0);
+    const PendingDimension pd = SketchTool::resolveDimension(
+        sk, DimPick{DimEntityKind::Line, bottom}, DimPick{DimEntityKind::Line, top});
+    ASSERT_EQ(pd.rigidLineId, top);
+    EXPECT_EQ(SketchTool::equivalentGapDistance(sk, pd), height);
+
+    DimFixture f(0.0f);  // no Distance between the lines at all
+    const PendingDimension free = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    EXPECT_EQ(SketchTool::equivalentGapDistance(f.sk, free), -1);
+
+    Constraint diag{};  // A to D: across the lines but not perpendicular to them
+    diag.type = ConstraintType::Distance;
+    diag.entityA = f.pA;
+    diag.entityB = f.pD;
+    diag.value = glm::length(f.sk.getPoint(f.pD)->pos - f.sk.getPoint(f.pA)->pos);
+    f.sk.addConstraint(diag);
+    EXPECT_EQ(SketchTool::equivalentGapDistance(f.sk, free), -1);
+}
+
+TEST(DimensionLineLine, ConvertedRectangleHeightMovesOnlyTheTopEdge) {
+    Sketch sk;
+    const int bottom = sk.addRectangle({0.0f, 0.0f}, {10.0f, 6.0f});
+    const int top = bottom + 2;
+    const PendingDimension pd = SketchTool::resolveDimension(
+        sk, DimPick{DimEntityKind::Line, bottom}, DimPick{DimEntityKind::Line, top});
+    const LineLineTarget t = SketchTool::lineLineDimensionTarget(sk, pd);
+    ASSERT_EQ(t.kind, LineLineTarget::Convert);
+    const size_t before = sk.getConstraints().size();
+    SketchSolver solver;
+    solver.setSketch(&sk);
+    solver.solve(sk, 500, 1e-6);
+    const int dofBefore = solver.degreesOfFreedom();
+    for (auto& c : sk.getMutableConstraints())
+        if (c.id == t.id) {
+            SketchTool::convertToLineLineDimension(c, pd);
+            c.value = 9.0;
+        }
+    EXPECT_EQ(sk.getConstraints().size(), before) << "converted, not added";
+    EXPECT_TRUE(solver.solve(sk, 500, 1e-6));
+    EXPECT_EQ(solver.degreesOfFreedom(), dofBefore) << "same one equation as the Distance";
+
+    const SketchLine* b = nullptr;
+    const SketchLine* tp = nullptr;
+    for (const auto& l : sk.getLines()) {
+        if (l.id == bottom) b = &l;
+        if (l.id == top) tp = &l;
+    }
+    ASSERT_TRUE(b && tp);
+    EXPECT_NEAR(sk.getPoint(b->startPointId)->pos.y, 0.0f, 1e-4f) << "the reference edge stays";
+    EXPECT_NEAR(sk.getPoint(b->endPointId)->pos.y, 0.0f, 1e-4f);
+    EXPECT_NEAR(sk.getPoint(tp->startPointId)->pos.y, 9.0f, 1e-3f);
+    EXPECT_NEAR(sk.getPoint(tp->endPointId)->pos.y, 9.0f, 1e-3f);
+}
+
+TEST(DimensionLineLine, ConvertedConnectorDistanceKeepsFreeLinesParallel) {
+    DimFixture f(0.0f);
+    Constraint conn{};  // a perpendicular point-point dimension between the lines
+    conn.type = ConstraintType::Distance;
+    conn.entityA = f.pA;
+    conn.entityB = f.pC;
+    conn.value = 5.0;
+    const int connId = f.sk.addConstraint(conn);
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    const LineLineTarget t = SketchTool::lineLineDimensionTarget(f.sk, pd);
+    ASSERT_EQ(t.kind, LineLineTarget::Convert);
+    ASSERT_EQ(t.id, connId);
+    for (auto& c : f.sk.getMutableConstraints())
+        if (c.id == t.id) {
+            SketchTool::convertToLineLineDimension(c, pd);
+            c.value = 8.0;
+        }
+    const double angAB = angleOf(f.sk, f.lnAB), angCD = angleOf(f.sk, f.lnCD);
+    SketchSolver solver;
+    EXPECT_TRUE(solver.solve(f.sk, 500, 1e-6));
+    EXPECT_NEAR(angleOf(f.sk, f.lnAB), angAB, 1e-4) << "editing a point-point Distance "
+                                                       "would have rotated both lines";
+    EXPECT_NEAR(angleOf(f.sk, f.lnCD), angCD, 1e-4);
+    EXPECT_NEAR(pointLineDist(f.sk, f.pD, f.lnAB), 8.0, 1e-3);
+}
+
+TEST(DimensionLineLine, TargetPrefersAnExistingDimensionOverConversion) {
+    DimFixture f(0.0f);
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    EXPECT_EQ(SketchTool::lineLineDimensionTarget(f.sk, pd).kind, LineLineTarget::None);
+
+    Constraint conn{};
+    conn.type = ConstraintType::Distance;
+    conn.entityA = f.pA;
+    conn.entityB = f.pC;
+    conn.value = 5.0;
+    const int connId = f.sk.addConstraint(conn);
+    LineLineTarget t = SketchTool::lineLineDimensionTarget(f.sk, pd);
+    EXPECT_EQ(t.kind, LineLineTarget::Convert);
+    EXPECT_EQ(t.id, connId);
+
+    // Both present: the existing line-line dimension wins, the Distance is left alone.
+    const int dplId = f.sk.addConstraint(SketchTool::constraintFromPending(pd));
+    t = SketchTool::lineLineDimensionTarget(f.sk, pd);
+    EXPECT_EQ(t.kind, LineLineTarget::Reuse);
+    EXPECT_EQ(t.id, dplId);
+
+    // A point pick never converts.
+    const PendingDimension pointPick = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Point, f.pC}, DimPick{DimEntityKind::Line, f.lnAB});
+    EXPECT_EQ(SketchTool::lineLineDimensionTarget(f.sk, pointPick).kind, LineLineTarget::None);
+}
+
+TEST(DimensionLineLine, IdenticalIdsAreTheSameDimensionWhateverThePick) {
+    // An existing point-to-line dimension from C to AB and a line-line pick
+    // resolving to exactly C and AB measure the same thing: the pick takes it
+    // over (the app then adopts the pick's rigidLineId) rather than stacking a
+    // second driving constraint on the same point and line.
+    DimFixture f(0.0f);
+    const PendingDimension pointPick = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Point, f.pC}, DimPick{DimEntityKind::Line, f.lnAB});
+    const int existing = f.sk.addConstraint(SketchTool::constraintFromPending(pointPick));
+    const PendingDimension linePick = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    ASSERT_EQ(linePick.entityA, f.pC);
+    const LineLineTarget t = SketchTool::lineLineDimensionTarget(f.sk, linePick);
+    EXPECT_EQ(t.kind, LineLineTarget::Reuse);
+    EXPECT_EQ(t.id, existing);
+}
+
+TEST(DimensionLineLine, SameLineLineDimensionNeedsMatchingProvenance) {
+    DimFixture f(0.0f);
+    const PendingDimension fwd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    const PendingDimension rev = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnCD}, DimPick{DimEntityKind::Line, f.lnAB});
+    ASSERT_GE(fwd.rigidLineId, 0);
+    ASSERT_GE(rev.rigidLineId, 0);
+    const Constraint cFwd = SketchTool::constraintFromPending(fwd);
+    EXPECT_TRUE(SketchTool::sameLineLineDimension(f.sk, cFwd, rev)) << "reversed pick";
+
+    // A point-to-line dimension on a corner of the other line is not proven to
+    // be that gap: the old membership rule would have said it is.
+    const PendingDimension cornerPoint = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Point, f.pC}, DimPick{DimEntityKind::Line, f.lnAB});
+    const Constraint cCorner = SketchTool::constraintFromPending(cornerPoint);
+    EXPECT_FALSE(SketchTool::sameLineLineDimension(f.sk, cCorner, rev));
+
+    // Two constraints from before the field: the old rule still applies.
+    Constraint legacy = cCorner;  // (C, AB), no provenance
+    PendingDimension legacyPick = rev;
+    legacyPick.rigidLineId = -1;  // (A-end, CD), no provenance
+    EXPECT_TRUE(SketchTool::sameLineLineDimension(f.sk, legacy, legacyPick));
+}
+
+TEST(DimensionLineLine, PruningDropsADimensionWhoseLineIsGone) {
+    DimFixture f(0.0f);
+    const int pX = f.sk.addPoint({0.0f, 9.0f});
+    f.sk.addLine(f.pC, pX);  // keeps C alive once CD is gone
+    const int pY = f.sk.addPoint({3.0f, 2.0f});
+    const int keepLine = f.sk.addLine(pY, f.sk.addPoint({3.0f, 7.0f}));
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    ASSERT_EQ(pd.entityA, f.pC);
+    const int rigid = f.sk.addConstraint(SketchTool::constraintFromPending(pd));
+    Constraint pointLine = makeDPL(f.pC, f.lnAB, 5.0);  // same point, no provenance
+    const int plain = f.sk.addConstraint(pointLine);
+    Constraint eq{};  // an Equal carrying a stale rigidLineId must not be touched
+    eq.type = ConstraintType::Equal;
+    eq.entityA = f.lnAB;
+    eq.entityB = keepLine;
+    eq.rigidLineId = f.lnCD;
+    const int equal = f.sk.addConstraint(eq);
+
+    f.sk.removeElement(f.lnCD);
+    f.sk.pruneOrphanPoints();
+    bool haveRigid = false, havePlain = false, haveEqual = false;
+    for (const auto& c : f.sk.getConstraints()) {
+        haveRigid |= c.id == rigid;
+        havePlain |= c.id == plain;
+        haveEqual |= c.id == equal;
+    }
+    EXPECT_FALSE(haveRigid) << "its line is gone";
+    EXPECT_TRUE(havePlain) << "a point-to-line dimension on a surviving point stays";
+    EXPECT_TRUE(haveEqual) << "the field means nothing outside DistancePointLine";
+}
+
+TEST(DimensionLineLine, RigidLineIdRoundTripsThroughEveryWriter) {
+    DimFixture f(0.0f);
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    f.sk.addConstraint(SketchTool::constraintFromPending(pd));
+    auto rigidOf = [](const Sketch& sk) {
+        for (const auto& c : sk.getConstraints())
+            if (c.type == ConstraintType::DistancePointLine) return c.rigidLineId;
+        return -99;
+    };
+
+    // writeSketchBody (the helper also used for snapshots) and back.
+    std::stringstream ss;
+    materializr::ProjectIO::writeSketchBody(ss, f.sk);
+    Sketch back;
+    materializr::ProjectIO::parseSketchBody(ss, back, "SKETCH_END");
+    EXPECT_EQ(rigidOf(back), f.lnCD);
+
+    // Whole-project save/load.
+    Document doc;
+    auto live = std::make_shared<Sketch>(f.sk);
+    const int sid = doc.addSketch(live, "ll");
+    const std::string path = tmpProjectPath("dim_rigid_roundtrip.mzr");
+    ASSERT_TRUE(ProjectIO::save(path, doc).success);
+    Document loaded;
+    ASSERT_TRUE(ProjectIO::load(path, loaded).success);
+    std::remove(path.c_str());
+    ASSERT_EQ(loaded.getAllSketchIds().size(), 1u);
+    EXPECT_EQ(rigidOf(*loaded.getSketch(loaded.getAllSketchIds()[0])), f.lnCD);
+
+    // SketchEditOp's own snapshot writer (undo history in a saved project).
+    auto before = std::make_shared<Sketch>(f.sk);
+    auto after = std::make_shared<Sketch>(f.sk);
+    SketchEditOp op(live, before, after);
+    const std::string blob = op.serializeWithDocument(doc);
+    ASSERT_FALSE(blob.empty());
+    ASSERT_NE(sid, -1);
+    const size_t at = blob.rfind("SKETCH_START");
+    ASSERT_NE(at, std::string::npos);
+    std::istringstream afterBlock(blob.substr(at));
+    Sketch fromOp;
+    materializr::ProjectIO::parseSketchBody(afterBlock, fromOp, "SKETCH_END");
+    EXPECT_EQ(rigidOf(fromOp), f.lnCD);
+}
+
+TEST(DimensionLineLine, LegacyElevenFieldKLineHasNoProvenance) {
+    std::string body =
+        "PLANE 0 0 0 0 0 1 1 0 0 0 1 0\n"
+        "POINT_COUNT 3\n"
+        "P 1 0 0 0 0\n"
+        "P 2 10 0 0 0\n"
+        "P 4 5 3 0 0\n"
+        "LINE_COUNT 1\n"
+        "L 3 1 2 0 0\n"
+        "CIRCLE_COUNT 0\n"
+        "ARC_COUNT 0\n"
+        "SPLINE_COUNT 0\n"
+        "POLYGON_COUNT 0\n"
+        "CONSTRAINT_COUNT 1\n"
+        "K 5 12 4 3 3 0 0 0 1 1 0\n"
+        "SKETCH_END\n";
+    std::istringstream is(body);
+    Sketch sk;
+    materializr::ProjectIO::parseSketchBody(is, sk, "SKETCH_END");
+    ASSERT_EQ(sk.getConstraints().size(), 1u);
+    EXPECT_EQ(sk.getConstraints()[0].type, ConstraintType::DistancePointLine);
+    EXPECT_EQ(sk.getConstraints()[0].rigidLineId, -1);
+}
+
+TEST(DimensionLineLine, CombineRemapsTheRigidLine) {
+    Document doc;
+    auto target = std::make_shared<Sketch>();
+    target->addLine(target->addPoint({50.0f, 50.0f}), target->addPoint({60.0f, 50.0f}));
+    DimFixture f(0.0f);
+    const PendingDimension pd = SketchTool::resolveDimension(
+        f.sk, DimPick{DimEntityKind::Line, f.lnAB}, DimPick{DimEntityKind::Line, f.lnCD});
+    f.sk.addConstraint(SketchTool::constraintFromPending(pd));
+    auto other = std::make_shared<Sketch>(f.sk);
+    const int idA = doc.addSketch(target, "A");
+    const int idB = doc.addSketch(other, "B");
+
+    CombineSketchesOp op;
+    op.setTarget(idA, *target);
+    op.addOther(idB, *other, "B", true);
+    ASSERT_TRUE(op.execute(doc));
+    auto merged = doc.getSketch(idA);
+    ASSERT_TRUE(merged);
+
+    auto lineAt = [&](glm::vec2 a, glm::vec2 b) {
+        for (const auto& l : merged->getLines()) {
+            const glm::vec2 s = merged->getPoint(l.startPointId)->pos;
+            const glm::vec2 e = merged->getPoint(l.endPointId)->pos;
+            if (glm::length(s - a) < 1e-4f && glm::length(e - b) < 1e-4f) return l.id;
+        }
+        return -1;
+    };
+    const int mAB = lineAt({0.0f, 0.0f}, {10.0f, 0.0f});
+    const int mCD = lineAt({0.0f, 5.0f}, {10.0f, 5.0f});
+    ASSERT_GE(mAB, 0);
+    ASSERT_GE(mCD, 0);
+    bool found = false;
+    for (const auto& c : merged->getConstraints()) {
+        if (c.type != ConstraintType::DistancePointLine) continue;
+        found = true;
+        EXPECT_EQ(c.entityB, mAB);
+        EXPECT_EQ(c.rigidLineId, mCD);
+        EXPECT_LT(glm::length(merged->getPoint(c.entityA)->pos - glm::vec2(0.0f, 5.0f)), 1e-4f);
+    }
+    EXPECT_TRUE(found);
+}
+
+// Combine Sketches keyed its id map by the NEW ids (`id[p.id] = p.id = next++`
+// evaluates the right side first), so the absorbed sketch's elements landed on
+// the target's own points and its constraints were dropped or misattached.
+TEST(DimensionLineLine, CombineKeepsTheAbsorbedSketchsGeometry) {
+    Document doc;
+    auto target = std::make_shared<Sketch>();  // ids 1..3, overlapping the source's
+    target->addLine(target->addPoint({50.0f, 50.0f}), target->addPoint({60.0f, 50.0f}));
+
+    auto src = std::make_shared<Sketch>();
+    const int l0 = src->addPoint({0.0f, 0.0f}), l1 = src->addPoint({4.0f, 0.0f});
+    const int line = src->addLine(l0, l1);
+    const int cc = src->addPoint({10.0f, 10.0f});
+    const int circle = src->addCircle(cc, 2.0);
+    const int ac = src->addPoint({20.0f, 0.0f});
+    const int as = src->addPoint({23.0f, 0.0f});
+    const int ae = src->addPoint({20.0f, 3.0f});
+    const int arc = src->addArc(ac, as, ae, 3.0);
+    const int s0 = src->addPoint({30.0f, 0.0f}), s1 = src->addPoint({32.0f, 2.0f}),
+              s2 = src->addPoint({34.0f, 0.0f});
+    src->addSpline({s0, s1, s2});
+    auto add = [&](ConstraintType t, int ent, double v) {
+        Constraint k{};
+        k.type = t;
+        k.entityA = ent;
+        k.value = v;
+        src->addConstraint(k);
+    };
+    add(ConstraintType::Horizontal, line, 0.0);
+    add(ConstraintType::Radius, circle, 2.0);
+    add(ConstraintType::Radius, arc, 3.0);
+
+    const int idA = doc.addSketch(target, "A");
+    const int idB = doc.addSketch(src, "B");
+    CombineSketchesOp op;
+    op.setTarget(idA, *target);
+    op.addOther(idB, *src, "B", true);
+    ASSERT_TRUE(op.execute(doc));
+    auto m = doc.getSketch(idA);
+    ASSERT_TRUE(m);
+    auto at = [&](int pt, glm::vec2 want) {
+        const auto* p = m->getPoint(pt);
+        return p && glm::length(p->pos - want) < 1e-4f;
+    };
+
+    // Point map: every absorbed element sits on the source's coordinates.
+    int mLine = -1, mCircle = -1, mArc = -1;
+    for (const auto& l : m->getLines())
+        if (at(l.startPointId, {0.0f, 0.0f}) && at(l.endPointId, {4.0f, 0.0f})) mLine = l.id;
+    for (const auto& c : m->getCircles())
+        if (at(c.centerPointId, {10.0f, 10.0f})) mCircle = c.id;
+    for (const auto& a : m->getArcs())
+        if (at(a.centerPointId, {20.0f, 0.0f}) && at(a.startPointId, {23.0f, 0.0f}) &&
+            at(a.endPointId, {20.0f, 3.0f})) mArc = a.id;
+    EXPECT_GE(mLine, 0) << "the absorbed line kept its endpoints";
+    EXPECT_GE(mCircle, 0) << "the absorbed circle kept its centre";
+    EXPECT_GE(mArc, 0) << "the absorbed arc kept its points";
+    bool splineOk = false;
+    for (const auto& sp : m->getSplines())
+        splineOk |= sp.controlPointIds.size() == 3 && at(sp.controlPointIds[0], {30.0f, 0.0f}) &&
+                    at(sp.controlPointIds[1], {32.0f, 2.0f}) && at(sp.controlPointIds[2], {34.0f, 0.0f});
+    EXPECT_TRUE(splineOk) << "the absorbed spline kept its control points";
+
+    // Element maps: the constraints came across and point at those elements.
+    bool horiz = false, rCircle = false, rArc = false;
+    for (const auto& k : m->getConstraints()) {
+        if (k.type == ConstraintType::Horizontal && k.entityA == mLine) horiz = true;
+        if (k.type == ConstraintType::Radius && k.entityA == mCircle) rCircle = true;
+        if (k.type == ConstraintType::Radius && k.entityA == mArc) rArc = true;
+    }
+    EXPECT_TRUE(horiz) << "the line's Horizontal is on the merged line";
+    EXPECT_TRUE(rCircle) << "the circle's Radius is on the merged circle";
+    EXPECT_TRUE(rArc) << "the arc's Radius is on the merged arc";
 }

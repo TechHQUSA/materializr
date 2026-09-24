@@ -22,27 +22,31 @@ void CombineSketchesOp::mergeInto(Sketch& dst, const Sketch& src) {
     int next = maxId(dst) + 1;
     std::unordered_map<int, int> id; // src id -> dst id (points + elements)
 
-    for (auto p : src.getPoints())   { id[p.id] = p.id = next++; dst.addRawPoint(p); }
+    // Capture the source id before assigning the new one. The one-liner
+    // `id[p.id] = p.id = next++` evaluates its right side first (C++17), so
+    // the map was keyed by the NEW id and every lookup below missed - the
+    // absorbed sketch's lines landed on the target's own points.
+    for (auto p : src.getPoints())   { const int old = p.id; p.id = next++; id[old] = p.id; dst.addRawPoint(p); }
     for (auto l : src.getLines())    {
-        id[l.id] = l.id = next++;
+        const int old = l.id; l.id = next++; id[old] = l.id;
         l.startPointId = id.count(l.startPointId) ? id[l.startPointId] : l.startPointId;
         l.endPointId   = id.count(l.endPointId)   ? id[l.endPointId]   : l.endPointId;
         dst.addRawLine(l);
     }
     for (auto c : src.getCircles())  {
-        id[c.id] = c.id = next++;
+        const int old = c.id; c.id = next++; id[old] = c.id;
         c.centerPointId = id.count(c.centerPointId) ? id[c.centerPointId] : c.centerPointId;
         dst.addRawCircle(c);
     }
     for (auto a : src.getArcs())     {
-        id[a.id] = a.id = next++;
+        const int old = a.id; a.id = next++; id[old] = a.id;
         a.centerPointId = id.count(a.centerPointId) ? id[a.centerPointId] : a.centerPointId;
         a.startPointId  = id.count(a.startPointId)  ? id[a.startPointId]  : a.startPointId;
         a.endPointId    = id.count(a.endPointId)    ? id[a.endPointId]    : a.endPointId;
         dst.addRawArc(a);
     }
     for (auto sp : src.getSplines()) {
-        id[sp.id] = sp.id = next++;
+        const int old = sp.id; sp.id = next++; id[old] = sp.id;
         for (int& cp : sp.controlPointIds) if (id.count(cp)) cp = id[cp];
         dst.addRawSpline(sp);
     }
@@ -63,6 +67,7 @@ void CombineSketchesOp::mergeInto(Sketch& dst, const Sketch& src) {
         k.id = next++;
         if (k.entityA >= 0) k.entityA = id[k.entityA];
         if (k.entityB >= 0) k.entityB = id[k.entityB];
+        if (k.rigidLineId >= 0) k.rigidLineId = id.count(k.rigidLineId) ? id[k.rigidLineId] : -1;
         dst.addRawConstraint(k);
     }
     dst.setNextId(next);

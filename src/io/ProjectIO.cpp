@@ -348,10 +348,11 @@ ProjectSaveResult ProjectIO::save(const std::string& filePath, const Document& d
         // to ConstraintType in SketchConstraints.h - which is the policy).
         // K line format:
         //   K id type eA eB value valueY labelOffX labelOffY isDriving
-        //     orientX orientY
+        //     orientX orientY rigidLineId
         // Label offsets were added for the dimension tool; isDriving for
         // reference (annotation-only) dimensions; the orientation pair for
-        // which side an unsigned dimension was placed on. Readers of older
+        // which side an unsigned dimension was placed on; rigidLineId for a
+        // distance placed between two lines (-1 = point-to-line). Readers of older
         // builds ignore trailing tokens, so a file written here still loads
         // there - losing the offsets and treating every dimension as driving,
         // which is that build's only behaviour anyway. An older FILE loaded
@@ -364,7 +365,8 @@ ProjectSaveResult ProjectIO::save(const std::string& filePath, const Document& d
                 << c.value << " " << c.valueY << " "
                 << c.labelOffX << " " << c.labelOffY << " "
                 << (c.isDriving ? 1 : 0) << " "
-                << c.orientX << " " << c.orientY << "\n";
+                << c.orientX << " " << c.orientY << " "
+                << c.rigidLineId << "\n";
         }
 
         ofs << "SKETCH_END\n";
@@ -777,6 +779,12 @@ void parseSketchBodyImpl(std::istream& ifs, materializr::Sketch& sk,
                     c.orientX = 0.0;
                     c.orientY = 0.0;
                 }
+                // rigidLineId is the 12th: the line a line-to-line distance
+                // holds both ends of. Absent from older files (and the stream
+                // is already failed for every shorter layout), so -1 - a
+                // point-to-line dimension - stands.
+                int rigid = -1;
+                c.rigidLineId = (s >> rigid) ? rigid : -1;
                 c.isSatisfied = false;
                 maxConstraintId = std::max(maxConstraintId, c.id);
                 sk.addRawConstraint(c);
@@ -1705,7 +1713,8 @@ void ProjectIO::writeSketchBody(std::ostream& os, const Sketch& sk) {
            << c.value << " " << c.valueY << " "
            << c.labelOffX << " " << c.labelOffY << " "
            << (c.isDriving ? 1 : 0) << " "
-           << c.orientX << " " << c.orientY << "\n";
+           << c.orientX << " " << c.orientY << " "
+           << c.rigidLineId << "\n";
 
     os << "SKETCH_END\n";
 }
