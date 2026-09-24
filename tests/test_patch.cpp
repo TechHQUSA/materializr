@@ -32,6 +32,13 @@
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <gp_Pnt.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <TopTools_ListIteratorOfListOfShape.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Pln.hxx>
 
 #include <cmath>
 #include <vector>
@@ -367,4 +374,206 @@ TEST(Patch, EdgesFromNoBodyReportNoSingleBody) {
     op.setContinuity(PatchOp::Continuity::Position);
     ASSERT_TRUE(op.execute(doc));
     EXPECT_EQ(op.healOutcome(), PatchOp::Heal::NoSingleBody);
+}
+
+// ── Tier 3: which neighbour the tangency follows ────────────────────────────
+//
+// An edge with a face on both sides (a rim with a flange sewn onto it, the
+// crease a patch bridges in a notch) has two candidate supports, and the patch
+// comes out differently depending on which one it is tangent to. The open cone
+// frustum from the tangency test, with a flat flange sewn onto the same rim,
+// makes the difference measurable: tangent to the leaning wall the cap has to
+// dome, while tangent to the flange - which lies in the plane of the rim - the
+// flat disc already is tangent.
+
+namespace {
+
+constexpr double kFlangeR1 = 5.0, kFlangeR2 = 3.0, kFlangeH = 10.0;
+
+struct FlangedRim {
+    TopoDS_Shape shell;  // cone base + wall + flange; the lid is the void
+    TopoDS_Edge  rim;    // carried by both the wall and the flange
+    TopoDS_Face  wall, flange;
+    TopoDS_Face  base;   // a face of the same body that does NOT carry the rim
+    bool         valid = false;
+};
+
+// `flangeFirst` changes nothing but the order the faces reach the sewing, and
+// with it the order of the rim's ancestor list. The geometry is identical.
+FlangedRim flangedRim(bool flangeFirst) {
+    const TopoDS_Shape cone =
+        BRepPrimAPI_MakeCone(kFlangeR1, kFlangeR2, kFlangeH).Shape();
+    const gp_Ax2 ax(gp_Pnt(0, 0, kFlangeH), gp_Dir(0, 0, 1));
+    const TopoDS_Wire outer = BRepBuilderAPI_MakeWire(
+        BRepBuilderAPI_MakeEdge(gp_Circ(ax, kFlangeR1)).Edge()).Wire();
+    const TopoDS_Wire inner = BRepBuilderAPI_MakeWire(
+        BRepBuilderAPI_MakeEdge(gp_Circ(ax, kFlangeR2)).Edge()).Wire();
+    BRepBuilderAPI_MakeFace annulus(gp_Pln(ax), outer);
+    annulus.Add(TopoDS::Wire(inner.Reversed()));
+
+    // The cone's lid is the face whose centre sits highest.
+    TopoDS_Face lid;
+    double top = -1e30;
+    for (TopExp_Explorer ex(cone, TopAbs_FACE); ex.More(); ex.Next()) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(ex.Current(), g);
+        if (g.CentreOfMass().Z() > top) {
+            top = g.CentreOfMass().Z();
+            lid = TopoDS::Face(ex.Current());
+        }
+    }
+    BRepBuilderAPI_Sewing sew(1e-6);
+    if (flangeFirst) sew.Add(annulus.Face());
+    for (TopExp_Explorer ex(cone, TopAbs_FACE); ex.More(); ex.Next())
+        if (!ex.Current().IsSame(lid)) sew.Add(ex.Current());
+    if (!flangeFirst) sew.Add(annulus.Face());
+    sew.Perform();
+
+    FlangedRim out;
+    out.shell = sew.SewedShape();
+    for (TopExp_Explorer ex(out.shell, TopAbs_FACE); ex.More(); ex.Next()) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(ex.Current(), g);
+        if (std::abs(g.CentreOfMass().Z()) < 1e-6) out.base = TopoDS::Face(ex.Current());
+    }
+    TopTools_IndexedDataMapOfShapeListOfShape anc;
+    TopExp::MapShapesAndAncestors(out.shell, TopAbs_EDGE, TopAbs_FACE, anc);
+    auto onRim = [](const TopoDS_Vertex& v) {
+        const gp_Pnt p = BRep_Tool::Pnt(v);
+        return std::abs(p.Z() - kFlangeH) < 1e-6 &&
+               std::abs(std::hypot(p.X(), p.Y()) - kFlangeR2) < 1e-6;
+    };
+    int candidates = 0;
+    for (int i = 1; i <= anc.Extent(); ++i) {
+        const TopoDS_Edge& e = TopoDS::Edge(anc.FindKey(i));
+        if (BRep_Tool::Degenerated(e)) continue;
+        TopoDS_Vertex v0, v1;
+        TopExp::Vertices(e, v0, v1);
+        // Both ends on the rim circle: the closed rim edge, not the cone's
+        // seam line, which has one end there and one on the base.
+        if (!onRim(v0) || !onRim(v1)) continue;
+        ++candidates;
+        out.rim = e;
+        const TopTools_ListOfShape& faces = anc.FindFromIndex(i);
+        if (faces.Extent() != 2) continue;
+        for (TopTools_ListIteratorOfListOfShape it(faces); it.More(); it.Next()) {
+            GProp_GProps g;
+            BRepGProp::SurfaceProperties(it.Value(), g);
+            const bool isFlange = std::abs(g.CentreOfMass().Z() - kFlangeH) < 1e-6;
+            (isFlange ? out.flange : out.wall) = TopoDS::Face(it.Value());
+        }
+    }
+    // One sewn rim carried by two distinct faces, plus a face that is not one
+    // of them. Two unsewn coincident rim edges would show up as candidates > 1.
+    out.valid = candidates == 1 && !out.wall.IsNull() && !out.flange.IsNull() &&
+                !out.wall.IsSame(out.flange) && !out.base.IsNull() &&
+                !out.base.IsSame(out.wall) && !out.base.IsSame(out.flange);
+    return out;
+}
+
+// BaseThenWall passes {base, wall}: the base is a face of the same body that
+// does not carry the rim, and must be skipped rather than used.
+enum class Support { Automatic, Wall, Flange, BaseThenWall };
+
+struct CapResult {
+    bool   ok = false;
+    double area = -1.0;
+    double g1 = 0.0;
+    bool   achieved = false;
+    int    unsupported = -1;
+};
+
+CapResult tangentCap(bool flangeFirst, Support pick) {
+    const FlangedRim f = flangedRim(flangeFirst);
+    CapResult r;
+    if (!f.valid) {
+        ADD_FAILURE() << "fixture: expected one rim edge carried by the wall and the "
+                         "flange, and a separate base face";
+        return r;
+    }
+    Document doc;
+    const int id = doc.addBody(f.shell, "FlangedCone");
+    PatchOp op;
+    op.setBody(id);
+    op.setEdges({f.rim});
+    op.setContinuity(PatchOp::Continuity::Tangent);
+    if (pick == Support::Wall) op.setSupportFaces({f.wall});
+    if (pick == Support::Flange) op.setSupportFaces({f.flange});
+    if (pick == Support::BaseThenWall) op.setSupportFaces({f.base, f.wall});
+    r.ok = op.execute(doc);
+    if (r.ok) r.area = surfaceArea(op.patchFace());
+    r.g1 = op.g1Error();
+    r.achieved = op.continuityAchieved();
+    r.unsupported = op.unsupportedEdgeCount();
+    return r;
+}
+
+} // namespace
+
+TEST(Patch, AnExplicitSupportDecidesWhichFaceTheTangencyFollows) {
+    const double flat = M_PI * kFlangeR2 * kFlangeR2;
+    for (bool flangeFirst : {false, true}) {
+        SCOPED_TRACE(flangeFirst ? "flange sewn first" : "wall sewn first");
+
+        const CapResult wall = tangentCap(flangeFirst, Support::Wall);
+        ASSERT_TRUE(wall.ok);
+        EXPECT_EQ(wall.unsupported, 0);
+        EXPECT_TRUE(wall.achieved);
+        EXPECT_LT(wall.g1, 1e-3) << "tangency error, radians";
+        EXPECT_GT(wall.area, flat * 1.5) << "tangent to the leaning wall, the cap domes";
+
+        const CapResult flange = tangentCap(flangeFirst, Support::Flange);
+        ASSERT_TRUE(flange.ok);
+        EXPECT_EQ(flange.unsupported, 0);
+        EXPECT_TRUE(flange.achieved);
+        EXPECT_LT(flange.g1, 1e-3);
+        EXPECT_NEAR(flange.area, flat, flat * 0.02)
+            << "tangent to a flange in the rim's plane, the flat disc already is";
+    }
+}
+
+TEST(Patch, AnExplicitSupportThatDoesNotCarryTheEdgeIsSkipped) {
+    // Picked faces are matched to boundary edges by topology, so a pick that
+    // does not carry the edge must be passed over for the next one, not used.
+    // The base is horizontal: used as a support (or thrown out by the kernel
+    // and the ladder falling back) it can only give a flat cap, so a domed one
+    // means the wall - the second pick - was taken. Under "flange sewn first"
+    // the automatic choice would be flat too, so there the dome also proves
+    // the explicit list was honoured rather than skipped entirely.
+    const double flat = M_PI * kFlangeR2 * kFlangeR2;
+    for (bool flangeFirst : {false, true}) {
+        SCOPED_TRACE(flangeFirst ? "flange sewn first" : "wall sewn first");
+        const CapResult r = tangentCap(flangeFirst, Support::BaseThenWall);
+        ASSERT_TRUE(r.ok);
+        EXPECT_EQ(r.unsupported, 0);
+        EXPECT_TRUE(r.achieved);
+        EXPECT_LT(r.g1, 1e-3);
+        EXPECT_GT(r.area, flat * 1.5) << "tangent to the wall, the cap domes";
+    }
+}
+
+TEST(Patch, WithNoPickAnAmbiguousEdgeFollowsOneWholeSupport) {
+    // Which one is deliberately not pinned: today it is whichever face heads the
+    // edge's ancestor list (PatchOp::supportFor), so it follows the order the
+    // faces were built in. What is pinned is that the result is one of the two
+    // explicit outcomes - the tangency is neither dropped nor blended into a
+    // surface that follows neither face.
+    for (bool flangeFirst : {false, true}) {
+        SCOPED_TRACE(flangeFirst ? "flange sewn first" : "wall sewn first");
+        const CapResult wall = tangentCap(flangeFirst, Support::Wall);
+        const CapResult flange = tangentCap(flangeFirst, Support::Flange);
+        const CapResult picked = tangentCap(flangeFirst, Support::Automatic);
+        ASSERT_TRUE(wall.ok);
+        ASSERT_TRUE(flange.ok);
+        ASSERT_TRUE(picked.ok);
+
+        EXPECT_EQ(picked.unsupported, 0) << "an edge with two faces is supported, not bare";
+        EXPECT_TRUE(picked.achieved);
+        const bool followsWall = std::abs(picked.area - wall.area) <= wall.area * 1e-3;
+        const bool followsFlange =
+            std::abs(picked.area - flange.area) <= flange.area * 1e-3;
+        EXPECT_NE(followsWall, followsFlange)
+            << "area " << picked.area << " should match the wall cap (" << wall.area
+            << ") or the flange cap (" << flange.area << "), and only one";
+    }
 }
